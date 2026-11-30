@@ -4,7 +4,7 @@
 // (même fichier dans les deux dépôts). Styles autonomes préfixés « dc- ».
 import { useCallback, useEffect, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { MessageCircle, Phone, Plus, Star, Trash2, UserRound, X } from "lucide-react";
+import { Check, MessageCircle, Pencil, Phone, Plus, Star, Trash2, UserRound, X } from "lucide-react";
 
 type ContactDossier = { contact_id: string; nom: string; telephone: string | null; role: string; principal: boolean };
 
@@ -20,8 +20,10 @@ const whatsapp = (telephone: string) => {
   return chiffres.length === 10 ? `225${chiffres}` : chiffres;
 };
 
-export function ContactsDossier({ client, dossierId, modifiable, refreshKey = 0 }: {
+export function ContactsDossier({ client, dossierId, modifiable, refreshKey = 0, onNomModifie }: {
   client: SupabaseClient; dossierId: string; modifiable: boolean; refreshKey?: number;
+  /** Appelé après un changement de nom, pour rafraîchir les listes qui l'affichent. */
+  onNomModifie?: () => void;
 }) {
   const [contacts, setContacts] = useState<ContactDossier[] | null>(null);
   const [ajout, setAjout] = useState(false);
@@ -30,6 +32,7 @@ export function ContactsDossier({ client, dossierId, modifiable, refreshKey = 0 
   const [role, setRole] = useState("inconnu");
   const [busy, setBusy] = useState(false);
   const [erreur, setErreur] = useState("");
+  const [edition, setEdition] = useState<{ id: string; nom: string } | null>(null);
 
   const charger = useCallback(async () => {
     const { data, error } = await client.rpc("crm_contacts_du_dossier", { p_opportunite_id: dossierId });
@@ -54,6 +57,24 @@ export function ContactsDossier({ client, dossierId, modifiable, refreshKey = 0 
     void charger();
   }
 
+  // Les droits sont ceux de la base (RLS de crm_contacts) : un agent ne renomme que les contacts de son portefeuille.
+  async function renommer(event: React.FormEvent) {
+    event.preventDefault();
+    if (busy || !edition) return;
+    const nouveau = edition.nom.trim().replace(/\s+/g, " ");
+    if (nouveau.length < 2) return;
+    if (nouveau === contacts?.find((c) => c.contact_id === edition.id)?.nom) { setEdition(null); return; }
+    setBusy(true);
+    setErreur("");
+    const { data, error } = await client.from("crm_contacts").update({ nom: nouveau }).eq("id", edition.id).select("id");
+    setBusy(false);
+    if (error) { setErreur(navigator.onLine ? error.message : "Pas de réseau : réessayez une fois connecté."); return; }
+    if (!data?.length) { setErreur("Ce contact appartient à un autre portefeuille : demandez au responsable de le renommer."); return; }
+    setEdition(null);
+    void charger();
+    onNomModifie?.();
+  }
+
   async function retirer(contact: ContactDossier) {
     if (busy || !window.confirm(`Retirer ${contact.nom} de ce dossier ? Sa fiche contact est conservée.`)) return;
     setBusy(true);
@@ -70,7 +91,14 @@ export function ContactsDossier({ client, dossierId, modifiable, refreshKey = 0 
       {modifiable && !ajout && <button type="button" className="dc-lien" onClick={() => { setAjout(true); setErreur(""); }}><Plus size={14} /> Ajouter</button>}
     </div>
     {contacts === null ? <p className="dc-vide">Chargement…</p> : <ul className="dc-liste">
-      {contacts.map((c) => <li key={c.contact_id}>
+      {contacts.map((c) => edition?.id === c.contact_id ? <li key={c.contact_id}>
+        <form className="dc-renommer" onSubmit={renommer}>
+          <input value={edition.nom} onChange={(e) => setEdition({ id: c.contact_id, nom: e.target.value })} required minLength={2} maxLength={120}
+            autoFocus aria-label={`Nouveau nom de ${c.nom}`} onKeyDown={(e) => { if (e.key === "Escape") setEdition(null); }} />
+          <button className="dc-icone dc-valider" disabled={busy || edition.nom.trim().length < 2} aria-label="Enregistrer le nom"><Check size={16} /></button>
+          <button type="button" className="dc-icone" disabled={busy} onClick={() => setEdition(null)} aria-label="Annuler"><X size={16} /></button>
+        </form>
+      </li> : <li key={c.contact_id}>
         <span className={`dc-avatar${c.principal ? " principal" : ""}`}>{c.principal ? <Star size={15} /> : <UserRound size={15} />}</span>
         <span className="dc-texte">
           <strong>{c.nom}</strong>
@@ -78,6 +106,7 @@ export function ContactsDossier({ client, dossierId, modifiable, refreshKey = 0 
         </span>
         {c.telephone && <a className="dc-icone" href={`tel:${c.telephone.split(/[/;,]|\s{2,}/)[0].trim()}`} aria-label={`Appeler ${c.nom}`}><Phone size={16} /></a>}
         {c.telephone && <a className="dc-icone" href={`https://wa.me/${whatsapp(c.telephone)}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${c.nom}`}><MessageCircle size={16} /></a>}
+        {modifiable && <button type="button" className="dc-icone" disabled={busy} onClick={() => { setEdition({ id: c.contact_id, nom: c.nom }); setErreur(""); }} aria-label={`Modifier le nom de ${c.nom}`}><Pencil size={15} /></button>}
         {modifiable && !c.principal && <button type="button" className="dc-icone dc-retirer" disabled={busy} onClick={() => void retirer(c)} aria-label={`Retirer ${c.nom}`}><Trash2 size={16} /></button>}
       </li>)}
     </ul>}
@@ -110,6 +139,10 @@ const styles = `
 .dc-texte small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #6b7b92; font-size: 12px; }
 .dc-icone { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid #e3e9f3; border-radius: 10px; background: #fff; color: #4a607d; cursor: pointer; }
 .dc-icone:hover { background: #f4f7fb; }
+.dc-renommer { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dc-renommer input { flex: 1; min-width: 0; min-height: 36px; padding: 6px 10px; border: 1px solid #b9cdf0; border-radius: 10px; font-size: 15px; color: #17243c; box-sizing: border-box; }
+.dc-valider { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+.dc-valider:hover { background: #1e40af; }
 .dc-retirer:hover { color: #b42318; border-color: #f5c2bd; }
 .dc-vide { margin: 0; color: #6b7b92; font-size: 13px; }
 .dc-form { display: grid; gap: 10px; padding: 12px; border: 1px solid #d6e2f5; border-radius: 14px; background: #f7faff; }
