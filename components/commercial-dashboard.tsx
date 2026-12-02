@@ -11,7 +11,9 @@ type Point = { debut: string; nouveaux: number; gagnes: number; perdus: number; 
 type AgentStat = { user_id: string; nom: string; actif: boolean; portefeuille: number; nouveaux: number; gagnes: number; perdus: number; actions: number; en_retard: number };
 type Tableau = {
   unite: "day" | "week" | "month";
-  dossiers: { actifs: number; non_attribues: number; sans_action: number; chauds: number; nouveaux: number; nouveaux_prec: number; gagnes: number; gagnes_prec: number; perdus: number; perdus_prec: number; archives: number; delai_gain_jours: number | null };
+  dossiers: { actifs: number; non_attribues: number; sans_action: number; chauds: number; nouveaux: number; nouveaux_prec: number; gagnes: number; gagnes_prec: number; perdus: number; perdus_prec: number;
+    /** Fiches écartées (perdues pour doublon, coordonnées erronées…), hors pertes et taux de réussite. */
+    archives: number; delai_gain_jours: number | null };
   actions: { total: number; total_prec: number; appel: number; visite: number; rendez_vous: number; message: number; note: number; en_retard: number; a_venir: number };
   serie: Point[];
   etapes: Compte[]; temperatures: Compte[]; sources: Compte[]; services: Compte[]; localites: Compte[];
@@ -255,13 +257,13 @@ export function CommercialDashboard({ client, organisationId, debut, fin, agents
       <Carte large titre="Actions faites par type" sousTitre={typesActions.map(([cle, nom]) => `${nom} ${nombre(a[cle])}`).join(" · ")} tableau={{ colonnes: ["Période", ...typesActions.map(([, nom]) => nom), "Total"], lignes: donnees.serie.map((point) => [periode(point), ...typesActions.map(([cle]) => point[cle]), typesActions.reduce((somme, [cle]) => somme + point[cle], 0)]) }}>
         <Colonnes points={donnees.serie} unite={unite} />
       </Carte>
-      <Carte titre="Dossiers par étape" sousTitre="Portefeuille non archivé, état actuel" tableau={tableauDe("Étape", etapes)}><Barres donnees={etapes} vide="Aucun dossier." /></Carte>
+      <Carte titre="Dossiers par étape" sousTitre="État actuel, hors fiches écartées" tableau={tableauDe("Étape", etapes)}><Barres donnees={etapes} vide="Aucun dossier." /></Carte>
       <Carte titre="Température des dossiers en cours" tableau={tableauDe("Température", compte(donnees.temperatures))}><Barres donnees={compte(donnees.temperatures)} vide="Aucun dossier en cours." /></Carte>
       <Carte titre="Sources des nouveaux dossiers" tableau={tableauDe("Source", compte(donnees.sources))}><Barres donnees={compte(donnees.sources)} /></Carte>
       <Carte titre="Services demandés" sousTitre="Nouveaux dossiers de la période" tableau={tableauDe("Service", compte(donnees.services))}><Barres donnees={compte(donnees.services)} /></Carte>
       <Carte titre="Communes des nouveaux dossiers" sousTitre="10 premières" tableau={tableauDe("Commune", compte(donnees.localites))}><Barres donnees={compte(donnees.localites)} /></Carte>
       <Carte titre="Raisons de perte" sousTitre={`${d.perdus} dossier${d.perdus > 1 ? "s" : ""} perdu${d.perdus > 1 ? "s" : ""} sur la période`} tableau={tableauDe("Raison", compte(donnees.motifs_perte))}><Barres donnees={compte(donnees.motifs_perte)} vide="Aucune perte sur la période." /></Carte>
-      <Carte titre="Raisons d’archivage" sousTitre={`${d.archives} dossier${d.archives > 1 ? "s" : ""} archivé${d.archives > 1 ? "s" : ""}`} tableau={tableauDe("Raison", compte(donnees.motifs_archivage))}><Barres donnees={compte(donnees.motifs_archivage)} vide="Aucun archivage sur la période." /></Carte>
+      <Carte titre="Fiches écartées" sousTitre={`${d.archives} fiche${d.archives > 1 ? "s" : ""} (doublons, erreurs) hors pertes et taux de réussite`} tableau={tableauDe("Raison", compte(donnees.motifs_archivage))}><Barres donnees={compte(donnees.motifs_archivage)} vide="Aucun archivage sur la période." /></Carte>
       {equipe && !agent && classement.length > 0 && <Carte large titre="Classement des agents" sousTitre="Agents actifs et inactifs ayant encore de l’activité" tableau={{ colonnes: ["Agent", "Statut", ...metriquesAgents.map(([, nom]) => nom)], lignes: classement.map((item) => [item.nom, item.actif ? "Actif" : "Inactif", item.gagnes, item.nouveaux, item.actions, pourcent(item.conversion), item.portefeuille, item.en_retard]) }}>
         <div className="cd-filters cd-filters-inline"><label>Classer par<select value={metrique} onChange={(event) => setMetrique(event.target.value as typeof metrique)}>{metriquesAgents.map(([cle, nom]) => <option key={cle} value={cle}>{nom}</option>)}</select></label></div>
         <Barres donnees={classement.map((item) => ({

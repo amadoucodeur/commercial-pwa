@@ -47,7 +47,7 @@ function decrire(item: Evenement) {
     case "creation": return { icone: Sparkles, titre: "Dossier créé", texte: item.nouvel_agent ? `Confié à ${item.nouvel_agent}` : "Sans agent attribué", auteur: item.auteur ?? "Import ou système" };
     case "transfert": return { icone: ArrowRightLeft, titre: "Dossier transféré", texte: `${item.ancien_agent ?? "Non attribué"} → ${item.nouvel_agent ?? "Non attribué"}`, auteur };
     case "etape": return { icone: Flag, titre: `Étape : ${etapes[item.nouvelle_etape ?? ""] ?? item.nouvelle_etape}`, texte: item.ancienne_etape ? `Auparavant ${etapes[item.ancienne_etape] ?? item.ancienne_etape}` : "", auteur };
-    case "archivage": return { icone: Archive, titre: "Dossier archivé", texte: "", auteur };
+    case "archivage": return { icone: Archive, titre: "Dossier archivé (classé perdu depuis)", texte: "", auteur };
     default: return { icone: RotateCcw, titre: "Dossier restauré", texte: "", auteur };
   }
 }

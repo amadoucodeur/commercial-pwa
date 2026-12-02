@@ -14,7 +14,9 @@ import {
 
 type Dossier = {
   id: string; contact_id: string; owner_id: string | null; etape: string; temperature: string | null;
-  source: string; created_at: string; cloture_at: string | null; archived_at: string | null;
+  source: string; created_at: string; cloture_at: string | null;
+  /** Perdu pour doublon, coordonnées erronées… : ne compte pas comme une perte. */
+  fiche_erronee: boolean;
 };
 type Tache = { id: string; opportunite_id: string; responsable_id: string; titre: string; echeance_at: string };
 type Echange = { id: string; opportunite_id: string; auteur_id: string | null; type_activite: string; effectuee_at: string };
@@ -55,7 +57,8 @@ export function joursEndormi(etape: string, dernierContact: string, maintenant: 
   const jours = Math.floor((maintenant - Date.parse(dernierContact)) / 86_400_000);
   return jours > delai ? jours : null;
 }
-const actif = (d: Dossier) => !d.archived_at && d.etape !== "gagne" && d.etape !== "perdu";
+const actif = (d: Dossier) => d.etape !== "gagne" && d.etape !== "perdu";
+const perte = (d: Dossier) => d.etape === "perdu" && !d.fiche_erronee;
 const nombre = (n: number) => new Intl.NumberFormat("fr-FR").format(n);
 const pourcent = (n: number) => new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 }).format(n);
 const initiales = (nom: string) => nom.split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join("").toUpperCase() || "?";
@@ -143,9 +146,9 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
     const jusqua = new Date(bornes.fin).toISOString();
     void Promise.all([
       toutesLesPages<Dossier>((de, a) => client.from("crm_opportunites")
-        .select("id,contact_id,owner_id,etape,temperature,source,created_at,cloture_at,archived_at")
+        .select("id,contact_id,owner_id,etape,temperature,source,created_at,cloture_at,fiche_erronee")
         .eq("organisation_id", organisationId)
-        .or(`and(archived_at.is.null,etape.not.in.(gagne,perdu)),created_at.gte."${depuis}",cloture_at.gte."${depuis}"`)
+        .or(`etape.not.in.(gagne,perdu),created_at.gte."${depuis}",cloture_at.gte."${depuis}"`)
         .order("created_at", { ascending: false }).order("id").range(de, a)),
       toutesLesPages<Tache>((de, a) => client.from("crm_taches")
         .select("id,opportunite_id,responsable_id,titre,echeance_at")
@@ -211,7 +214,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
     }
     const contactes = (x: Dossier) => dejaContactes.has(x.id);
     const gagnes = dossiers.filter((x) => x.etape === "gagne" && periode(x.cloture_at)).length;
-    const perdus = dossiers.filter((x) => x.etape === "perdu" && periode(x.cloture_at)).length;
+    const perdus = dossiers.filter((x) => perte(x) && periode(x.cloture_at)).length;
     const actifs = dossiers.filter(actif);
 
     const indicateurs = {
@@ -229,7 +232,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
       repartition: CHALEURS.map((c) => ({ ...c, n: actifs.filter((x) => (x.temperature ?? "non_qualifie") === c.cle).length })),
       agents: new Set(actifs.map((x) => x.owner_id).filter(Boolean)).size,
       endormis: actifs.filter((x) => endormis.has(x.id)).length,
-      perdusPrec: dossiers.filter((x) => x.etape === "perdu" && precedente(x.cloture_at)).length,
+      perdusPrec: dossiers.filter((x) => perte(x) && precedente(x.cloture_at)).length,
     };
 
     // ── Vue direction : le nouveau, les évolutions, les blocages. ───────────────────────────────
@@ -294,7 +297,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
       const sesDossiers = donnees.dossiers.filter((x) => x.owner_id === a);
       const sesNouveaux = sesDossiers.filter((x) => periode(x.created_at));
       const g = sesDossiers.filter((x) => x.etape === "gagne" && periode(x.cloture_at)).length;
-      const pe = sesDossiers.filter((x) => x.etape === "perdu" && periode(x.cloture_at)).length;
+      const pe = sesDossiers.filter((x) => perte(x) && periode(x.cloture_at)).length;
       const parType = (type: string) => sesActions.filter((e) => e.type_activite === type).length;
       return {
         agent, actions: sesActions.length, appels: parType("appel"), visites: parType("visite"), rdv: parType("rendez_vous"),

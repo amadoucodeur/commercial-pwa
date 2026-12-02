@@ -71,18 +71,19 @@ export const actions = [
   "Envoyer un message", "Préparer une proposition", "Relancer", "Autre",
 ] as const;
 
+// Fiche à écarter plutôt que vraie perte : ces dossiers perdus ne comptent pas dans les pertes ni dans le
+// taux de réussite (même liste que la fonction SQL crm_motif_fiche_erronee).
+export const motifsFicheErronee = [
+  "Doublon", "Coordonnées erronées", "Hors zone d’intervention", "Contact non pertinent",
+] as const;
 export const motifsPerte = [
   "Honoraires ou prix jugés trop élevés", "A choisi une autre agence", "Projet abandonné",
   "Injoignable après plusieurs relances", "Bien déjà loué ou vendu", "Demande non conforme à nos services",
-  "Pas de besoin réel", "Autre",
+  "Pas de besoin réel", ...motifsFicheErronee, "Autre",
 ] as const;
 export const motifsReport = [
   "Pas disponible pour le moment", "Budget pas encore prêt", "Attend une décision (famille, associés)",
   "Bien en travaux ou indisponible", "Autre",
-] as const;
-export const motifsArchivage = [
-  "Doublon", "Coordonnées erronées", "Hors zone d’intervention", "Contact non pertinent",
-  "Injoignable", "Autre",
 ] as const;
 export const motifsTransfert = [
   "Départ de l’agent", "Rééquilibrage des portefeuilles", "Zone géographique", "Demande du client",
@@ -92,9 +93,8 @@ export const motifsDesactivation = [
   "Ne fait plus partie de l’équipe", "Changement de poste", "Absence prolongée", "Autre",
 ] as const;
 
-// Perdre, reporter ou archiver un dossier exige d'en donner la raison (contrôlé aussi côté serveur).
-export function motifsPour(etape: string | null, archiver = false): readonly string[] | null {
-  if (archiver) return motifsArchivage;
+// Perdre ou reporter un dossier exige d'en donner la raison (contrôlé aussi côté serveur).
+export function motifsPour(etape: string | null): readonly string[] | null {
   if (etape === "perdu") return motifsPerte;
   if (etape === "reporte") return motifsReport;
   return null;

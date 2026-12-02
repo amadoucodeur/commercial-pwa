@@ -11,7 +11,7 @@ type Activite = {
   resultat: string | null; notes: string | null; decision: string | null; etape_classee: string | null;
   motif: string | null; effectuee_at: string;
 };
-type Dossier = { id: string; contact_id: string; etape: string; owner_id: string | null; archived_at: string | null };
+type Dossier = { id: string; contact_id: string; etape: string; owner_id: string | null };
 type Contact = { id: string; nom: string; telephone: string | null };
 type Ligne = Activite & { dossier?: Dossier; contact?: Contact; auteur: string };
 
@@ -21,7 +21,7 @@ const etapes: Record<string, string> = {
   nouveau: "Nouveau", contacte: "Contact établi", rdv: "Rendez-vous", proposition: "Proposition",
   negociation: "Négociation", gagne: "Gagné", perdu: "Perdu", reporte: "Reporté",
 };
-const suites = [["programmer", "Prochaine action programmée"], ["classer", "Dossier classé"], ["archiver", "Dossier archivé"]] as const;
+const suites = [["programmer", "Prochaine action programmée"], ["classer", "Dossier classé"], ["archiver", "Dossier archivé (ancien)"]] as const;
 const LIMITE_ACTIVITES = 5000;
 const PAR_PAGE = 30;
 
@@ -117,7 +117,7 @@ export function CommercialActionsDetail({ client, organisationId, debut, fin, ag
       }
       const idsDossiers = [...new Set(activites.map((item) => item.opportunite_id))];
       const dossiers = await parPaquets<Dossier>(idsDossiers, (paquet) =>
-        client.from("crm_opportunites").select("id,contact_id,etape,owner_id,archived_at").in("id", paquet));
+        client.from("crm_opportunites").select("id,contact_id,etape,owner_id").in("id", paquet));
       const dossierParId = new Map(dossiers.map((item) => [item.id, item]));
       const idsContacts = [...new Set(dossiers.map((item) => item.contact_id))];
       const contacts = await parPaquets<Contact>(idsContacts, (paquet) =>
@@ -215,7 +215,7 @@ export function CommercialActionsDetail({ client, organisationId, debut, fin, ag
     const contenu = filtrees.map((ligne) => [
       new Date(ligne.effectuee_at).toISOString().replace("T", " ").slice(0, 16), ligne.auteur,
       typeSingulier[ligne.type_activite] ?? ligne.type_activite, ligne.contact?.nom, ligne.contact?.telephone,
-      ligne.dossier ? ligne.dossier.archived_at ? "Archivé" : etapes[ligne.dossier.etape] ?? ligne.dossier.etape : "",
+      ligne.dossier ? etapes[ligne.dossier.etape] ?? ligne.dossier.etape : "",
       ligne.resultat, lireNotes(ligne.notes), suiteDe(ligne),
     ]);
     const url = URL.createObjectURL(new Blob([`﻿${[entetes, ...contenu].map((ligne) => ligne.map(csvCellule).join(";")).join("\r\n")}`], { type: "text/csv;charset=utf-8" }));
@@ -281,7 +281,7 @@ export function CommercialActionsDetail({ client, organisationId, debut, fin, ag
               <div className="ca-dossier-head">
                 <div>
                   <strong>{premier.contact?.nom ?? "Dossier inaccessible"}</strong>
-                  <small>{premier.contact?.telephone && <a href={`tel:${premier.contact.telephone}`}><Phone size={12} /> {premier.contact.telephone}</a>}{dossier && <span className="ca-stage">{dossier.archived_at ? "Archivé" : etapes[dossier.etape] ?? dossier.etape}</span>}</small>
+                  <small>{premier.contact?.telephone && <a href={`tel:${premier.contact.telephone}`}><Phone size={12} /> {premier.contact.telephone}</a>}{dossier && <span className="ca-stage">{etapes[dossier.etape] ?? dossier.etape}</span>}</small>
                 </div>
                 <div className="ca-dossier-side"><span>{pluriel(echanges.length, "échange")}</span>{onOuvrirDossier && dossier && <button type="button" onClick={() => onOuvrirDossier(dossier.id)}>Ouvrir</button>}</div>
               </div>

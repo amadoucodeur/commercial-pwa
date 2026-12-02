@@ -25,7 +25,7 @@ type Props = {
 
 /**
  * « Donner une suite » à un dossier sans prochaine action : l'action et le créneau en deux touchers.
- * Pour clore le dossier (perdu, reporté, archivé), on passe par la fiche, qui demande le motif.
+ * Pour clore le dossier (perdu, reporté), on passe par la fiche, qui demande le motif.
  */
 export function DonnerSuite({ contact, telephone, contexte, busy, message, onFermer, onOuvrirFiche, onAppeler, onValider }: Props) {
   const [maintenant] = useState(() => new Date());
