@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { Archive, ArrowRightLeft, CalendarPlus, CalendarX, Flag, MessageSquare, RotateCcw, Sparkles } from "lucide-react";
+import { Archive, ArrowRightLeft, CalendarClock, CalendarPlus, CalendarX, Flag, MessageSquare, PenLine, RotateCcw, Sparkles } from "lucide-react";
 
 type Evenement = {
   survenu_at: string;
@@ -48,6 +48,8 @@ function decrire(item: Evenement) {
     case "transfert": return { icone: ArrowRightLeft, titre: "Dossier transféré", texte: `${item.ancien_agent ?? "Non attribué"} → ${item.nouvel_agent ?? "Non attribué"}`, auteur };
     case "etape": return { icone: Flag, titre: `Étape : ${etapes[item.nouvelle_etape ?? ""] ?? item.nouvelle_etape}`, texte: item.ancienne_etape ? `Auparavant ${etapes[item.ancienne_etape] ?? item.ancienne_etape}` : "", auteur };
     case "archivage": return { icone: Archive, titre: "Dossier archivé (classé perdu depuis)", texte: "", auteur };
+    case "modification": return { icone: PenLine, titre: "Dossier modifié", texte: item.details ?? "", auteur };
+    case "report": return { icone: CalendarClock, titre: "Action reportée", texte: item.details ?? "", auteur };
     default: return { icone: RotateCcw, titre: "Dossier restauré", texte: "", auteur };
   }
 }

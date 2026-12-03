@@ -35,7 +35,13 @@ export type ProspectPayload = {
   gpsLongitude: number | null;
   gpsPrecisionM: number | null;
   gpsSource: "automatique" | "manuel" | null;
+  email: string | null;
+  telephone2: string | null;
+  budget: number | null;
 };
+
+/** Une action se prévoit à 12 mois au plus (règle de la base) : borne des champs date. */
+export const maxEcheance = () => new Date(Date.now() + 365 * 86_400_000).toISOString().slice(0, 16);
 
 export const services = [
   ["gestion_locative", "Gestion locative"],

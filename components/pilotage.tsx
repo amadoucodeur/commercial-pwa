@@ -21,6 +21,8 @@ type Dossier = {
 type Tache = { id: string; opportunite_id: string; responsable_id: string; titre: string; echeance_at: string };
 type Echange = { id: string; opportunite_id: string; auteur_id: string | null; type_activite: string; effectuee_at: string };
 type Contact = { id: string; nom: string; telephone: string | null };
+/** Changement d'étape noté au journal du dossier : compte pour son auteur, même sans échange saisi. */
+type ChangementEtape = { opportunite_id: string; auteur_id: string | null; created_at: string };
 export type AgentPilotage = { user_id: string; nom: string; actif: boolean };
 
 const ETAPES: Record<string, string> = {
@@ -62,6 +64,8 @@ const perte = (d: Dossier) => d.etape === "perdu" && !d.fiche_erronee;
 const nombre = (n: number) => new Intl.NumberFormat("fr-FR").format(n);
 const pourcent = (n: number) => new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 }).format(n);
 const initiales = (nom: string) => nom.split(/\s+/).filter(Boolean).slice(0, 2).map((m) => m[0]).join("").toUpperCase() || "?";
+/** Alerte quotidienne : à partir de 16 h (Abidjan), ce qui reste à faire dans la journée. */
+const heureAbidjan = (ms: number) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Abidjan", hour: "2-digit", hourCycle: "h23" }).format(new Date(ms)));
 const jourAbidjan = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Abidjan", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 
 /** « aujourd’hui à 14:30 », « hier », « dans 3 j », « il y a 5 j ». */
@@ -117,7 +121,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
   client: SupabaseClient; organisationId: string; debut: string; fin: string;
   agents: AgentPilotage[]; equipe: boolean; refreshKey: number;
 }) {
-  const [donnees, setDonnees] = useState<{ dossiers: Dossier[]; taches: Tache[]; echanges: Echange[]; recents: { opportunite_id: string; effectuee_at: string }[] } | null>(null);
+  const [donnees, setDonnees] = useState<{ dossiers: Dossier[]; taches: Tache[]; echanges: Echange[]; recents: { opportunite_id: string; effectuee_at: string }[]; etapes: ChangementEtape[] } | null>(null);
   const [contacts, setContacts] = useState<Map<string, Contact>>(new Map());
   const [erreur, setErreur] = useState("");
   const [chargement, setChargement] = useState(true);
@@ -163,8 +167,12 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
         .select("opportunite_id,effectuee_at")
         .eq("organisation_id", organisationId).gte("effectuee_at", new Date(Date.now() - RECUL_CONTACTS_JOURS * JOUR).toISOString())
         .order("effectuee_at", { ascending: false }).order("id").range(de, a)),
-    ]).then(([dossiers, taches, echanges, recents]) => {
-      if (courante === requete.current) setDonnees({ dossiers, taches, echanges, recents });
+      toutesLesPages<ChangementEtape>((de, a) => client.from("crm_dossier_evenements")
+        .select("opportunite_id,auteur_id,created_at")
+        .eq("organisation_id", organisationId).eq("type_evenement", "etape").gte("created_at", depuis).lt("created_at", jusqua)
+        .order("created_at", { ascending: false }).order("id").range(de, a)),
+    ]).then(([dossiers, taches, echanges, recents, etapes]) => {
+      if (courante === requete.current) setDonnees({ dossiers, taches, echanges, recents, etapes });
     }).catch((e: Error) => {
       if (courante === requete.current) setErreur(`Pilotage indisponible : ${e.message}`);
     }).finally(() => {
@@ -203,8 +211,15 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
     const periode = (iso: string | null) => t(iso) >= d && t(iso) < f;
     const precedente = (iso: string | null) => t(iso) >= p && t(iso) < d;
     const actions = echanges.filter((e) => periode(e.effectuee_at));
-    const finJour = Date.parse(`${jourAbidjan(new Date(maintenant))}T00:00:00Z`) + JOUR;
-    const retard = taches.filter((x) => t(x.echeance_at) < maintenant);
+    // Dossiers dont l'étape a changé (un dossier compte une fois, même s'il a changé plusieurs fois).
+    const dossiersChanges = (liste: ChangementEtape[], dansPeriode: (iso: string) => boolean) =>
+      new Set(liste.filter((e) => dansPeriode(e.created_at)).map((e) => e.opportunite_id)).size;
+    const etapesSelection = donnees.etapes.filter((e) => dans(e.auteur_id));
+    const debutJour = Date.parse(`${jourAbidjan(new Date(maintenant))}T00:00:00Z`);
+    const finJour = debutJour + JOUR;
+    // Règle unique : en retard = jour passé. Les actions du jour dont l'heure est passée sont « du jour, pas faites ».
+    const retard = taches.filter((x) => t(x.echeance_at) < debutJour);
+    const duJourNonFaites = taches.filter((x) => t(x.echeance_at) >= debutJour && t(x.echeance_at) < maintenant);
     const nouveaux = dossiers.filter((x) => periode(x.created_at));
     // Dossiers ayant eu au moins un échange depuis leur création (calculé une fois).
     const dejaContactes = new Set<string>();
@@ -220,7 +235,9 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
     const indicateurs = {
       actions: actions.length,
       actionsPrec: echanges.filter((e) => precedente(e.effectuee_at)).length,
+      etapes: dossiersChanges(etapesSelection, periode),
       retard: retard.length,
+      duJourNonFaites: duJourNonFaites.length,
       nouveaux: nouveaux.length,
       nouveauxPrec: dossiers.filter((x) => precedente(x.created_at)).length,
       nonContactes: nouveaux.filter((x) => !contactes(x)).length,
@@ -272,7 +289,9 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
     const finSemaine = finJour + 6 * JOUR;
     const priorite = {
       retard: retard.sort(triChaleur),
-      aujourdhui: taches.filter((x) => t(x.echeance_at) >= maintenant && t(x.echeance_at) < finJour).sort(triChaleur),
+      // Toutes les actions du jour ; celles dont l'heure est passée apparaissent en premier, en alerte.
+      aujourdhui: taches.filter((x) => t(x.echeance_at) >= debutJour && t(x.echeance_at) < finJour)
+        .sort((a, b) => Number(t(b.echeance_at) < maintenant) - Number(t(a.echeance_at) < maintenant) || triChaleur(a, b)),
       semaine: taches.filter((x) => t(x.echeance_at) >= finJour && t(x.echeance_at) < finSemaine).sort(triChaleur),
       plusTard: taches.filter((x) => t(x.echeance_at) >= finSemaine).sort(triChaleur),
       sansAction: actifs.filter((x) => !tachesOuvertes.has(x.id))
@@ -300,14 +319,15 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
       const pe = sesDossiers.filter((x) => perte(x) && periode(x.cloture_at)).length;
       const parType = (type: string) => sesActions.filter((e) => e.type_activite === type).length;
       return {
-        agent, actions: sesActions.length, appels: parType("appel"), visites: parType("visite"), rdv: parType("rendez_vous"),
+        agent, actions: sesActions.length, etapes: dossiersChanges(donnees.etapes.filter((e) => e.auteur_id === a), periode), appels: parType("appel"), visites: parType("visite"), rdv: parType("rendez_vous"),
         messages: parType("message") + parType("note"),
-        retard: donnees.taches.filter((x) => x.responsable_id === a && t(x.echeance_at) < maintenant).length,
+        retard: donnees.taches.filter((x) => x.responsable_id === a && t(x.echeance_at) < debutJour).length,
+        duJour: donnees.taches.filter((x) => x.responsable_id === a && t(x.echeance_at) >= debutJour && t(x.echeance_at) < maintenant).length,
         nouveaux: sesNouveaux.length, nonContactes: sesNouveaux.filter((x) => !contactes(x)).length,
         portefeuille: sesDossiers.filter(actif).length, chauds: sesDossiers.filter((x) => actif(x) && x.temperature === "chaud").length,
         gagnes: g, perdus: pe,
       };
-    }).filter((l) => l.agent.actif || l.actions || l.portefeuille);
+    }).filter((l) => l.agent.actif || l.actions || l.etapes || l.portefeuille);
 
     return { indicateurs, priorite, parChaleur, listeNouveaux, lignes, tachesOuvertes, dernierEchange, dossierParId, endormis, direction };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -393,7 +413,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
 
     {/* Vue direction : l'essentiel en phrases, puis le nouveau, les évolutions et les blocages. */}
     <Direction k={k} d={vue.direction} periode={periode} qui={!selection.size ? (equipe ? "l’équipe" : "vous") : selection.size === 1 ? nomAgent.get(choisis[0]) ?? "l’agent" : "les agents sélectionnés"}
-      equipe={equipe} nomAgent={nomAgent} blocage={blocage} onBlocage={(b) => setBlocage((avant) => avant === b ? null : b)} />
+      equipe={equipe} nomAgent={nomAgent} blocage={blocage} pointSeizeHeures={heureAbidjan(maintenant) >= 16} onBlocage={(b) => setBlocage((avant) => avant === b ? null : b)} />
     {blocage && <div className="pl-bloc pl-blocage-liste">
       <div className="pl-tableau-tete">
         <div><h3>{({ nonAppeles: "Nouveaux pas encore appelés", retard: "Actions en retard", endormis: "Dossiers endormis", sansSuite: "Dossiers sans prochaine action" } as const)[blocage]}</h3><p>Les plus urgents d’abord. Touchez une carte pour lire le dossier.</p></div>
@@ -429,7 +449,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
           {vue.listeNouveaux.slice(0, PAR_COLONNE).map(({ dossier: x, contacte }) => carteDossier(x, `${contacte ? "Contacté" : "Pas encore contacté"} · créé ${quand(x.created_at, maintenant)}`, !contacte))}
         </Colonne>
         <Colonne titre="En retard" nombre={vue.priorite.retard.length} ton="rose" vide="Aucune action en retard 👍">{vue.priorite.retard.slice(0, PAR_COLONNE).map((x) => carteAction(x, true))}</Colonne>
-        <Colonne titre="Aujourd’hui" nombre={vue.priorite.aujourdhui.length} ton="ambre" vide="Rien de prévu aujourd’hui">{vue.priorite.aujourdhui.slice(0, PAR_COLONNE).map((x) => carteAction(x))}</Colonne>
+        <Colonne titre="Aujourd’hui" nombre={vue.priorite.aujourdhui.length} ton="ambre" vide="Rien de prévu aujourd’hui">{vue.priorite.aujourdhui.slice(0, PAR_COLONNE).map((x) => carteAction(x, Date.parse(x.echeance_at) < maintenant))}</Colonne>
         <Colonne titre="7 prochains jours" nombre={vue.priorite.semaine.length} ton="ciel" vide="Rien de prévu cette semaine">{vue.priorite.semaine.slice(0, PAR_COLONNE).map((x) => carteAction(x))}</Colonne>
         <Colonne titre="Plus tard" nombre={vue.priorite.plusTard.length} ton="gris" vide="Rien de prévu plus tard">{vue.priorite.plusTard.slice(0, PAR_COLONNE).map((x) => carteAction(x))}</Colonne>
         <Colonne titre="Sans suite" nombre={vue.priorite.sansAction.length} ton="violet" vide="Chaque dossier a sa prochaine action 👍">
@@ -445,7 +465,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
       </div>}
     </div>
 
-    {equipe && vue.lignes.length > 0 && <TableauAgents lignes={vue.lignes} selection={selection} basculer={basculer} />}
+    {equipe && vue.lignes.length > 0 && <TableauAgents lignes={vue.lignes} selection={selection} basculer={basculer} debut={debut} fin={fin} />}
 
     {ouvert && <FenetreDossier dossier={dossierOuvert} contact={contacts.get(dossierOuvert?.contact_id ?? "")?.nom ?? "Dossier"}
       agent={agentDe(dossierOuvert?.owner_id ?? null)} fiche={fiches.get(ouvert)} prochaine={vue.tachesOuvertes.get(ouvert)}
@@ -454,7 +474,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
 }
 
 type Indicateurs = {
-  actions: number; actionsPrec: number; retard: number; nouveaux: number; nouveauxPrec: number; nonContactes: number;
+  actions: number; actionsPrec: number; etapes: number; retard: number; duJourNonFaites: number; nouveaux: number; nouveauxPrec: number; nonContactes: number;
   gagnes: number; perdus: number; gagnesPrec: number; perdusPrec: number; chauds: number; sansAction: number; actifs: number; endormis: number;
 };
 type VueDirection = {
@@ -463,8 +483,8 @@ type VueDirection = {
 };
 
 /** Lecture direction : une phrase, trois blocs avec un voyant, chaque blocage ouvre la liste des dossiers. */
-function Direction({ k, d, periode, qui, equipe, nomAgent, blocage, onBlocage }: {
-  k: Indicateurs; d: VueDirection; periode: string; qui: string; equipe: boolean;
+function Direction({ k, d, periode, qui, equipe, nomAgent, blocage, onBlocage, pointSeizeHeures }: {
+  k: Indicateurs; d: VueDirection; periode: string; qui: string; equipe: boolean; pointSeizeHeures: boolean;
   nomAgent: Map<string, string>; blocage: Blocage | null; onBlocage: (b: Blocage) => void;
 }) {
   const debutPhrase = periode.endsWith("derniers jours") ? `Sur les ${periode}` : periode.charAt(0).toUpperCase() + periode.slice(1);
@@ -478,6 +498,7 @@ function Direction({ k, d, periode, qui, equipe, nomAgent, blocage, onBlocage }:
   const tonBlocages: Ton = !k.retard && partEndormis <= 0.1 ? "vert" : partEndormis <= 0.25 && k.retard <= Math.max(3, k.actifs * 0.1) ? "orange" : "rouge";
   const surveiller = [
     k.retard ? `${pluriel(k.retard, "action")} en retard${premierRetard && premierRetard[1] > 1 ? `, dont ${premierRetard[1]} chez ${nomAgent.get(premierRetard[0]) ?? "un agent"}` : ""}` : null,
+    k.duJourNonFaites ? `${pluriel(k.duJourNonFaites, "action du jour", "actions du jour")} pas encore faite${k.duJourNonFaites > 1 ? "s" : ""}` : null,
     k.nonContactes ? `${pluriel(k.nonContactes, "nouveau prospect", "nouveaux prospects")} pas encore appelé${k.nonContactes > 1 ? "s" : ""}` : null,
     k.endormis ? pluriel(k.endormis, "dossier endormi", "dossiers endormis") : null,
   ].filter(Boolean);
@@ -502,9 +523,13 @@ function Direction({ k, d, periode, qui, equipe, nomAgent, blocage, onBlocage }:
     <div className="pl-bloc pl-resume">
       <p className="pl-surtitre">L’essentiel</p>
       <p className="pl-resume-texte">
-        {debutPhrase}, {qui} {qui === "vous" ? "avez" : qui.startsWith("les ") ? "ont" : "a"} mené <strong>{pluriel(k.actions, "action")}</strong>{evoActions && <> ({evoActions} par rapport à la période précédente)</>} et reçu <strong>{pluriel(k.nouveaux, "nouveau prospect", "nouveaux prospects")}</strong>.
+        {debutPhrase}, {qui} {qui === "vous" ? "avez" : qui.startsWith("les ") ? "ont" : "a"} mené <strong>{pluriel(k.actions, "action")}</strong>{evoActions && <> ({evoActions} par rapport à la période précédente)</>}, changé l’étape de <strong>{pluriel(k.etapes, "dossier")}</strong> et reçu <strong>{pluriel(k.nouveaux, "nouveau prospect", "nouveaux prospects")}</strong>.
         {" "}<strong>{pluriel(k.gagnes, "dossier gagné", "dossiers gagnés")}</strong>, {pluriel(k.perdus, "perdu")}{k.gagnes + k.perdus ? ` (${pourcent(k.gagnes / (k.gagnes + k.perdus))} de réussite)` : ""}.
       </p>
+      {pointSeizeHeures && (k.duJourNonFaites > 0 || k.nonContactes > 0) && <p className="pl-resume-texte pl-point16" role="status">
+        <strong>Point de 16 h :</strong> {[k.duJourNonFaites ? `${pluriel(k.duJourNonFaites, "action prévue aujourd’hui", "actions prévues aujourd’hui")} pas encore faite${k.duJourNonFaites > 1 ? "s" : ""}` : null,
+          k.nonContactes ? `${pluriel(k.nonContactes, "nouveau prospect", "nouveaux prospects")} sans appel` : null].filter(Boolean).join(" ; ")}. Il reste la fin de journée pour les traiter.
+      </p>}
       <p className={`pl-resume-texte pl-resume-alerte${surveiller.length ? "" : " pl-vert"}`}>
         {surveiller.length ? <><strong>À surveiller :</strong> {surveiller.join(" ; ")}.</> : "Rien de bloquant : chaque dossier est suivi."}
       </p>
@@ -584,7 +609,7 @@ function Carte({ contact, dossier, titre, ligne, alerte, agent, endormi, onOuvri
 
 /** Fenêtre de lecture d'un dossier : panneau à droite sur grand écran, feuille du bas sur téléphone. */
 /** Les échanges importés du tableur gardent la ligne brute (JSON) : on affiche seulement sa provenance. */
-function texteEchange(notes: string | null | undefined) {
+export function texteEchange(notes: string | null | undefined) {
   const texte = notes?.trim();
   if (!texte || !texte.startsWith("{")) return texte || "";
   try {
@@ -662,13 +687,29 @@ function Info({ titre, valeur, icone = false }: { titre: string; valeur: string;
 }
 
 type LigneAgent = {
-  agent: AgentPilotage; actions: number; appels: number; visites: number; rdv: number; messages: number; retard: number;
+  agent: AgentPilotage; actions: number; etapes: number; appels: number; visites: number; rdv: number; messages: number; retard: number; duJour: number;
   nouveaux: number; nonContactes: number; portefeuille: number; chauds: number; gagnes: number; perdus: number;
 };
 
 /** Agents : 5 chiffres lisibles ; le détail (appels, visites…) en petit sous le chiffre principal. */
-function TableauAgents({ lignes, selection, basculer }: { lignes: LigneAgent[]; selection: Set<string>; basculer: (id: string) => void }) {
-  const triees = [...lignes].sort((a, b) => b.actions - a.actions || b.gagnes - a.gagnes || a.agent.nom.localeCompare(b.agent.nom, "fr"));
+/** Le tableau des agents en CSV (Excel), pour un debrief : mêmes chiffres qu'à l'écran. */
+function exporterAgents(lignes: LigneAgent[], debut: string, fin: string) {
+  const entetes = ["Agent", "Actif", "Actions faites", "Appels", "Visites", "RDV", "Messages et notes", "Étapes changées",
+    "Dossiers en cours", "Dont chauds", "Nouveaux", "Nouveaux non contactés", "En retard", "Du jour pas faites", "Gagnés", "Perdus"];
+  const valeurs = lignes.map((l) => [l.agent.nom, l.agent.actif ? "Oui" : "Non", l.actions, l.appels, l.visites, l.rdv, l.messages, l.etapes,
+    l.portefeuille, l.chauds, l.nouveaux, l.nonContactes, l.retard, l.duJour, l.gagnes, l.perdus].map(String));
+  const cellule = (v: string) => `"${(/^[\s=+\-@]/.test(v) ? "'" : "") + v.replaceAll('"', '""')}"`;
+  const csv = [entetes, ...valeurs].map((ligne) => ligne.map(cellule).join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" }));
+  const lien = document.createElement("a");
+  lien.href = url;
+  lien.download = `performance-agents-${debut}-au-${fin}.csv`;
+  lien.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function TableauAgents({ lignes, selection, basculer, debut, fin }: { lignes: LigneAgent[]; selection: Set<string>; basculer: (id: string) => void; debut: string; fin: string }) {
+  const triees = [...lignes].sort((a, b) => b.actions - a.actions || b.etapes - a.etapes || b.gagnes - a.gagnes || a.agent.nom.localeCompare(b.agent.nom, "fr"));
   const max = Math.max(1, ...triees.map((l) => l.actions));
   const choisies = triees.filter((l) => selection.has(l.agent.user_id));
   const somme = (cle: keyof Omit<LigneAgent, "agent">) => choisies.reduce((s, l) => s + l[cle], 0);
@@ -678,11 +719,12 @@ function TableauAgents({ lignes, selection, basculer }: { lignes: LigneAgent[]; 
       .filter(([n]) => n).map(([n, un, plusieurs]) => `${n} ${n > 1 ? plusieurs : un}`).join(" · ") || "—";
 
   return <div className="pl-bloc pl-equipe">
-    <div className="pl-tableau-tete"><div><h3>Agents</h3><p>Cochez des agents pour regrouper leurs chiffres en haut de page.</p></div></div>
+    <div className="pl-tableau-tete"><div><h3>Agents</h3><p>Cochez des agents pour regrouper leurs chiffres en haut de page.</p></div>
+      <button type="button" className="pl-exporter" onClick={() => exporterAgents(triees, debut, fin)}>Exporter (CSV)</button></div>
     <div className="pl-defile"><table>
       <thead><tr>
         <th className="pl-case"><span className="pl-sr">Regrouper</span></th><th>Agent</th><th>Actions faites</th>
-        <th className="pl-droite">En cours</th><th className="pl-droite">Nouveaux</th><th className="pl-droite">En retard</th><th className="pl-droite">Gagnés</th>
+        <th className="pl-droite" title="Dossiers dont l’agent a changé l’étape sur la période">Étapes changées</th><th className="pl-droite">En cours</th><th className="pl-droite">Nouveaux</th><th className="pl-droite">En retard</th><th className="pl-droite">Gagnés</th>
       </tr></thead>
       <tbody>{triees.map((l) => {
         const on = selection.has(l.agent.user_id);
@@ -690,17 +732,18 @@ function TableauAgents({ lignes, selection, basculer }: { lignes: LigneAgent[]; 
           <td className="pl-case"><input type="checkbox" checked={on} onChange={() => basculer(l.agent.user_id)} aria-label={`Regrouper ${l.agent.nom}`} /></td>
           <th scope="row">{l.agent.nom}{!l.agent.actif && <small> inactif</small>}</th>
           <td><span className="pl-jauge"><span style={{ width: `${Math.max(l.actions ? 4 : 0, (l.actions / max) * 90)}px` }} /><strong>{nombre(l.actions)}</strong></span><small>{detail(l)}</small></td>
+          <td className={`pl-droite${l.etapes ? "" : " pl-pale"}`}>{nombre(l.etapes)}</td>
           <td className="pl-droite">{nombre(l.portefeuille)}{l.chauds > 0 && <small className="pl-rose">{l.chauds} chaud{l.chauds > 1 ? "s" : ""}</small>}</td>
           <td className="pl-droite">{nombre(l.nouveaux)}{l.nonContactes > 0 && <small className="pl-rouge">{l.nonContactes} à contacter</small>}</td>
-          <td className={`pl-droite${l.retard ? " pl-rouge pl-gras" : " pl-pale"}`}>{nombre(l.retard)}</td>
+          <td className={`pl-droite${l.retard ? " pl-rouge pl-gras" : " pl-pale"}`}>{nombre(l.retard)}{l.duJour > 0 && <small className="pl-ambre">+ {l.duJour} du jour</small>}</td>
           <td className="pl-droite"><span className={l.gagnes ? "pl-vert pl-gras" : "pl-pale"}>{nombre(l.gagnes)}</span>{taux(l.gagnes, l.perdus) && <small>{taux(l.gagnes, l.perdus)}</small>}</td>
         </tr>;
       })}</tbody>
       {choisies.length > 1 && <tfoot><tr>
         <td /><th scope="row">Total des {choisies.length} agents</th>
         <td><strong>{nombre(somme("actions"))}</strong><small>{detail({ appels: somme("appels"), visites: somme("visites"), rdv: somme("rdv"), messages: somme("messages") })}</small></td>
-        <td className="pl-droite">{nombre(somme("portefeuille"))}</td><td className="pl-droite">{nombre(somme("nouveaux"))}</td>
-        <td className="pl-droite">{nombre(somme("retard"))}</td>
+        <td className="pl-droite">{nombre(somme("etapes"))}</td><td className="pl-droite">{nombre(somme("portefeuille"))}</td><td className="pl-droite">{nombre(somme("nouveaux"))}</td>
+        <td className="pl-droite">{nombre(somme("retard"))}{somme("duJour") > 0 && <small>+ {somme("duJour")} du jour</small>}</td>
         <td className="pl-droite">{nombre(somme("gagnes"))}{taux(somme("gagnes"), somme("perdus")) && <small>{taux(somme("gagnes"), somme("perdus"))}</small>}</td>
       </tr></tfoot>}
     </table></div>
@@ -742,6 +785,7 @@ const styles = `
 .pl-resume { display: grid; gap: 6px; padding: 16px 18px; border-left: 4px solid var(--pl-teal); }
 .pl-resume-texte { color: #1e293b; font-size: 15px; line-height: 1.55; }
 .pl-resume-texte strong { color: var(--pl-encre); }
+.pl-point16 { border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412 !important; padding: 8px 12px; }
 .pl-resume-alerte { color: #9f1239; font-size: 14px; }
 .pl-trois { display: grid; gap: 12px; }
 @media (min-width: 1024px) { .pl-trois { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -777,7 +821,7 @@ const styles = `
 .pl-colonne-tete h4 small { display: block; color: #94a3b8; font-size: 11px; font-weight: 500; }
 .pl-hausse, .pl-baisse { display: inline-flex; align-items: center; font-size: 12px; font-weight: 700; }
 .pl-hausse { color: #047857; } .pl-baisse { color: #be123c; }
-.pl-rouge { color: #be123c !important; } .pl-vert { color: #047857 !important; } .pl-rose { color: #e11d48; } .pl-gras { font-weight: 700; } .pl-pale { color: #94a3b8; }
+.pl-rouge { color: #be123c !important; } .pl-vert { color: #047857 !important; } .pl-rose { color: #e11d48; } .pl-ambre { color: #b45309; } .pl-gras { font-weight: 700; } .pl-pale { color: #94a3b8; }
 
 .pl-tableau { overflow: hidden; }
 .pl-tableau-tete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #f1f5f9; }
@@ -851,6 +895,7 @@ const styles = `
 .pl-fenetre-corps > *, .pl-echanges li, .pl-prochaine > * { min-width: 0; overflow-wrap: anywhere; }
 
 .pl-equipe { overflow: hidden; }
+.pl-exporter { border: 1px solid var(--pl-ligne); border-radius: 10px; background: #fff; padding: 7px 12px; font-size: 12px; font-weight: 600; color: var(--pl-encre); cursor: pointer; white-space: nowrap; }
 .pl-defile { overflow-x: auto; }
 .pl-equipe table { width: 100%; min-width: 680px; border-collapse: collapse; font-size: 13px; }
 .pl-equipe thead { background: var(--pl-fond); color: var(--pl-gris); font-size: 12px; }

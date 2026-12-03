@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, CalendarClock, CalendarDays, Check, ChevronDown, ChevronRight, CirclePlus,
   Clock3, CloudOff, CloudUpload, Compass, Crosshair, Globe2, Home, LogOut, MapPin, MapPinned,
-  Phone, RefreshCw, Search, SlidersHorizontal, Sparkles, TrendingUp, Users, X, CalendarPlus, CircleAlert, Hourglass,
+  Phone, PhoneCall, RefreshCw, Search, SlidersHorizontal, Sparkles, TrendingUp, Users, X, CalendarPlus, CircleAlert, Hourglass,
 } from "lucide-react";
 import { ProspectForm } from "./prospect-form";
 import { ManagerLocalities } from "./manager-localities";
@@ -25,7 +25,8 @@ import { DossierHistory } from "./dossier-history";
 import { MotifField, lireMotif } from "./motif-field";
 import { VitrineWorkspace } from "./vitrine-workspace";
 import type { SectionVitrine } from "../lib/vitrine";
-import { actions, motifsPour, services, sources, type Contact, type Localite, type ProspectPayload } from "../lib/crm";
+import { actions, maxEcheance, motifsPour, services, sources, type Contact, type Localite, type ProspectPayload } from "../lib/crm";
+import { CoordonneesDossier } from "./coordonnees-dossier";
 import {
   echecTemporaire, ecrireLocal, envoyerOperation, estLocal, idLocal, lireLocal, viderLocal,
   type OperationHorsLigne, type OperationSansMeta,
@@ -108,6 +109,7 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
   const [suite, setSuite] = useState<string | null>(null);
   const [filtreSansSuite, setFiltreSansSuite] = useState(false);
   const [filtreEndormis, setFiltreEndormis] = useState(false);
+  const [filtreNonAppeles, setFiltreNonAppeles] = useState(false);
   // Dernier échange noté par dossier (60 derniers jours) : sert à repérer les dossiers endormis.
   const [derniersContacts, setDerniersContacts] = useState<Map<string, string> | null>(null);
   // Appel lancé depuis l'application : au retour, on demande comment il s'est passé.
@@ -460,6 +462,17 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
     }
     return carte;
   }, [dossiers, derniersContacts]);
+  // Alertes dans l'app : nouveaux prospects sans appel depuis 24 h, et point de 16 h sur les actions du jour.
+  const nonAppeles = useMemo(() => {
+    if (!derniersContacts) return [] as Dossier[];
+    const limite = new Date(Date.now() - 86_400_000).toISOString();
+    return dossiers.filter((dossier) => dossier.etape === "nouveau" && dossier.created_at < limite && !estLocal(dossier.id)
+      && (manager || dossier.owner_id === session.user.id) && !derniersContacts.has(dossier.id))
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  }, [dossiers, derniersContacts, manager, session.user.id]);
+  const idsNonAppeles = useMemo(() => new Set(nonAppeles.map((dossier) => dossier.id)), [nonAppeles]);
+  const heureAbidjan = Number(new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Abidjan", hour: "2-digit", hourCycle: "h23" }).format(new Date()));
+  const duJourPasFaites = duJour.filter((tache) => Date.parse(tache.echeance_at) < Date.now());
   const mesEndormis = useMemo(() => dossiers.filter((dossier) => endormis.has(dossier.id) && dossier.owner_id === session.user.id).length, [dossiers, endormis, session.user.id]);
   const dossierActif = selection ? dossierParId.get(selection) : null;
   const contactActif = dossierActif ? contactParId.get(dossierActif.contact_id) : null;
@@ -481,7 +494,8 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
       && (!criteres.fin || jour <= criteres.fin);
   }), [dossiers, contactParId, localiteParId, recherche, manager]);
   const dossiersVisiblesDesktop = useMemo(() => filtrerDossiersDesktop(filtresDesktop), [filtrerDossiersDesktop, filtresDesktop]);
-  const dossiersVisibles = filtreSansSuite ? dossiersVisiblesDesktop.filter((dossier) => idsSansSuite.has(dossier.id))
+  const dossiersVisibles = filtreNonAppeles ? dossiersVisiblesDesktop.filter((dossier) => idsNonAppeles.has(dossier.id))
+    : filtreSansSuite ? dossiersVisiblesDesktop.filter((dossier) => idsSansSuite.has(dossier.id))
     : filtreEndormis ? dossiersVisiblesDesktop.filter((dossier) => endormis.has(dossier.id)).sort((a, b) => (endormis.get(b.id) ?? 0) - (endormis.get(a.id) ?? 0))
       : dossiersVisiblesDesktop;
   const apercuFiltresDesktop = filtresOuverts ? filtrerDossiersDesktop(brouillonFiltres).length : dossiersVisiblesDesktop.length;
@@ -542,6 +556,10 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
       p_echeance_at: payload.echeanceAt,
       p_gps_latitude: payload.gpsLatitude, p_gps_longitude: payload.gpsLongitude,
       p_gps_precision_m: payload.gpsPrecisionM, p_gps_source: payload.gpsSource,
+      // Envoyés seulement s'ils sont saisis, pour rester compatibles avec une base pas encore mise à jour.
+      ...(payload.email ? { p_email: payload.email } : {}),
+      ...(payload.telephone2 ? { p_telephone_2: payload.telephone2 } : {}),
+      ...(payload.budget !== null ? { p_budget: payload.budget } : {}),
     } }, "Prospect ajouté avec succès.", "crm", () => {
       const contactId = payload.contactId ?? idLocal();
       const dossierId = idLocal();
@@ -598,6 +616,11 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
       if (etape) setDossiers((courants) => courants.map((item) => item.id === tache.opportunite_id ? { ...item, etape } : item));
       setDerniersContacts((avant) => new Map(avant ?? []).set(tache.opportunite_id, new Date().toISOString()));
     });
+    const temperature = decision === "programmer" ? String(form.get("temperature") || "") : "";
+    if (success && temperature) {
+      await executer({ type: "update", table: "crm_opportunites", ligneId: tache.opportunite_id, valeurs: { temperature }, libelle: "Température" },
+        "Action terminée.", "none", () => setDossiers((courants) => courants.map((item) => item.id === tache.opportunite_id ? { ...item, temperature } : item)));
+    }
     if (success && etapeAvance) {
       await executer({ type: "update", table: "crm_opportunites", ligneId: tache.opportunite_id, valeurs: { etape: etapeAvance }, libelle: `Étape « ${label(etapes, etapeAvance)} »` },
         `Action terminée. Dossier passé en « ${label(etapes, etapeAvance)} ».`, "crm",
@@ -709,6 +732,11 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
         "Appel noté, dossier clos.", "crm", () => setDossiers((courants) => courants.map((item) => item.id === dossier.id ? { ...item, etape: suite.etape } : item)));
       }
     }
+    if (ok && compte.temperature) {
+      const temperature = compte.temperature;
+      await executer({ type: "update", table: "crm_opportunites", ligneId: dossier.id, valeurs: { temperature }, libelle: "Température" },
+        "Appel noté.", "none", () => setDossiers((courants) => courants.map((item) => item.id === dossier.id ? { ...item, temperature } : item)));
+    }
     if (ok && avance) {
       await executer({ type: "update", table: "crm_opportunites", ligneId: dossier.id, valeurs: { etape: avance }, libelle: `Étape « ${label(etapes, avance)} »` },
         `Appel noté. Dossier passé en « ${label(etapes, avance)} ».`, "crm",
@@ -786,7 +814,17 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
         {vue === "accueil" && <>
           <section className="hero"><div className="hero-decoration" /><p className="eyebrow light">AUJOURD’HUI SUR LE TERRAIN</p><h1>Bonjour, {prenom}<span>✦</span></h1><p>Chaque rencontre est une opportunité.</p><div className="hero-bottom"><span><CalendarDays size={15} /> {new Intl.DateTimeFormat("fr-FR", { dateStyle: "full", timeZone: "Africa/Abidjan" }).format(new Date())}</span></div></section>
           <div className="stats"><div className="stat-card"><span className="stat-symbol blue"><Users size={19} /></span><strong>{dossiers.length}{dossiersSuivants ? "+" : ""}</strong><small>Dossiers chargés</small></div><div className="stat-card"><span className="stat-symbol violet"><CalendarDays size={19} /></span><strong>{duJour.length}</strong><small>Aujourd’hui</small></div><div className="stat-card"><span className="stat-symbol orange"><Clock3 size={19} /></span><strong>{retard.length}</strong><small>En retard</small></div></div>
-          {sansSuite.length > 0 && <button className="sans-suite-cta" onClick={() => { setFiltreSansSuite(true); setVue("dossiers"); setSelection(null); }}>
+          {heureAbidjan >= 16 && duJourPasFaites.length > 0 && <button className="sans-suite-cta point16-cta" onClick={() => { setVue("agenda"); setSelection(null); }}>
+            <span className="sans-suite-icone"><Clock3 size={20} /></span>
+            <span><strong>Point de 16 h : {duJourPasFaites.length} action{duJourPasFaites.length > 1 ? "s" : ""} du jour pas encore faite{duJourPasFaites.length > 1 ? "s" : ""}</strong><small>Il reste la fin de journée pour les traiter</small></span>
+            <ArrowRight size={18} />
+          </button>}
+          {nonAppeles.length > 0 && <button className="sans-suite-cta" onClick={() => { setFiltreNonAppeles(true); setFiltreSansSuite(false); setFiltreEndormis(false); setVue("dossiers"); setSelection(null); }}>
+            <span className="sans-suite-icone"><PhoneCall size={20} /></span>
+            <span><strong>{nonAppeles.length} prospect{nonAppeles.length > 1 ? "s" : ""} pas appelé{nonAppeles.length > 1 ? "s" : ""} sous 24 h</strong><small>Créés depuis plus d’un jour, sans aucun échange noté</small></span>
+            <ArrowRight size={18} />
+          </button>}
+          {sansSuite.length > 0 && <button className="sans-suite-cta" onClick={() => { setFiltreSansSuite(true); setFiltreNonAppeles(false); setVue("dossiers"); setSelection(null); }}>
             <span className="sans-suite-icone"><CircleAlert size={20} /></span>
             <span><strong>{sansSuite.length} dossier{sansSuite.length > 1 ? "s" : ""} sans suite</strong><small>Aucune prochaine action prévue : donnez-leur une suite</small></span>
             <ArrowRight size={18} />
@@ -808,8 +846,9 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
           {manager && gestionAvancee ? <ManagerWorkspace mode="prospects" initialAgent={agentGestion} agentsDisponibles={agentsTous} client={client} organisationId={session.user.organisationId} refreshKey={managerRefreshKey} localites={localites} onCreate={() => { setMessage(""); setCreation(true); }} onTeamChanged={() => setManagerRefreshKey((value) => value + 1)} /> : <>
           <div className="page-title"><p className="eyebrow">{manager ? "PORTEFEUILLE DE L’ÉQUIPE" : "VOTRE PORTEFEUILLE"}</p><h1>Les dossiers <span>{dossiers.filter((dossier) => dossier.etape !== "perdu").length}{dossiersSuivants ? "+" : ""}</span></h1><p>Retrouvez vite un contact et poursuivez le suivi.</p></div>
           <div className="search-field"><Search size={18} /><input value={recherche} onChange={(event) => setRecherche(event.target.value)} placeholder="Nom, téléphone, commune…" aria-label="Rechercher un dossier" /></div>
-          <div className="chips sans-suite-chips" role="group" aria-label="Filtre rapide"><button type="button" className={!filtreSansSuite && !filtreEndormis ? "active" : ""} aria-pressed={!filtreSansSuite && !filtreEndormis} onClick={() => { setFiltreSansSuite(false); setFiltreEndormis(false); }}>Tous</button><button type="button" className={`chip-alerte${filtreSansSuite ? " active" : ""}`} aria-pressed={filtreSansSuite} onClick={() => { setFiltreSansSuite(true); setFiltreEndormis(false); }}><CircleAlert size={14} /> Sans suite · {sansSuite.length}</button>{endormis.size > 0 && <button type="button" className={`chip-endormi${filtreEndormis ? " active" : ""}`} aria-pressed={filtreEndormis} onClick={() => { setFiltreEndormis(true); setFiltreSansSuite(false); }}><Hourglass size={14} /> Endormis · {endormis.size}</button>}</div>
+          <div className="chips sans-suite-chips" role="group" aria-label="Filtre rapide"><button type="button" className={!filtreSansSuite && !filtreEndormis && !filtreNonAppeles ? "active" : ""} aria-pressed={!filtreSansSuite && !filtreEndormis && !filtreNonAppeles} onClick={() => { setFiltreSansSuite(false); setFiltreEndormis(false); setFiltreNonAppeles(false); }}>Tous</button>{nonAppeles.length > 0 && <button type="button" className={`chip-alerte${filtreNonAppeles ? " active" : ""}`} aria-pressed={filtreNonAppeles} onClick={() => { setFiltreNonAppeles(true); setFiltreSansSuite(false); setFiltreEndormis(false); }}><PhoneCall size={14} /> Pas appelés 24 h · {nonAppeles.length}</button>}<button type="button" className={`chip-alerte${filtreSansSuite ? " active" : ""}`} aria-pressed={filtreSansSuite} onClick={() => { setFiltreSansSuite(true); setFiltreEndormis(false); setFiltreNonAppeles(false); }}><CircleAlert size={14} /> Sans suite · {sansSuite.length}</button>{endormis.size > 0 && <button type="button" className={`chip-endormi${filtreEndormis ? " active" : ""}`} aria-pressed={filtreEndormis} onClick={() => { setFiltreEndormis(true); setFiltreSansSuite(false); setFiltreNonAppeles(false); }}><Hourglass size={14} /> Endormis · {endormis.size}</button>}</div>
           {filtreEndormis && <p className="field-help">Dossiers sans contact depuis trop longtemps pour leur étape (Nouveau 3 j, Contact établi 8 j, Rendez-vous 6 j, Proposition 8 j, Négociation 6 j). Les plus anciens d’abord : un appel les réveille.</p>}
+          {filtreNonAppeles && <p className="field-help">Nouveaux prospects créés depuis plus de 24 h sans aucun échange noté. Les plus anciens d’abord : appelez-les.</p>}
           {filtreSansSuite && <p className="field-help">Vos dossiers en cours sans aucune action programmée. Les chauds d’abord. Touchez « Donner une suite » pour programmer la prochaine action.</p>}
           <div className="desktop-dossier-filters"><button ref={boutonFiltresRef} type="button" className="desktop-filter-trigger" aria-haspopup="dialog" aria-expanded={filtresOuverts} onClick={ouvrirFiltres}><SlidersHorizontal size={17} /> Filtres {nombreFiltresDesktop > 0 && <em>{nombreFiltresDesktop}</em>}<ChevronDown size={16} /></button><button ref={boutonFiltresMobileRef} type="button" className="mobile-filter-trigger" aria-haspopup="dialog" aria-expanded={filtresOuverts} onClick={ouvrirFiltres}><SlidersHorizontal size={17} /> Filtres {nombreFiltresDesktop > 0 && <em>{nombreFiltresDesktop}</em>}<ChevronDown size={16} /></button>{filtresOuverts && <div className="desktop-filter-backdrop" onClick={fermerFiltres}><section className="desktop-filter-dialog" role="dialog" aria-modal="true" aria-labelledby="dossier-filters-title" onClick={(event) => event.stopPropagation()}><div className="desktop-filter-dialog-head"><div><p className="eyebrow">AFFINER LA LISTE</p><h2 id="dossier-filters-title">Filtrer les dossiers</h2><span>{apercuFiltresDesktop} résultat{apercuFiltresDesktop > 1 ? "s" : ""} correspondant{apercuFiltresDesktop > 1 ? "s" : ""}</span></div><button type="button" onClick={fermerFiltres} aria-label="Fermer les filtres"><X size={19} /></button></div><div className="desktop-filter-grid">
             <label>Étape<select autoFocus value={brouillonFiltres.etape} onChange={(event) => modifierFiltreDesktop("etape", event.target.value)}><option value="">Toutes, sauf les perdus</option>{etapes.map(([value, title]) => <option key={value} value={value}>{value === "perdu" ? "Perdus (dossiers clos)" : title}</option>)}</select></label>
@@ -851,6 +890,7 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
       <div className="detail-block"><small>QUALIFICATION</small><p>Source : {label(sources, dossierActif.source)} · Température : {label([["froid", "Froid"], ["tiede", "Tiède"], ["chaud", "Chaud"]], dossierActif.temperature ?? "À qualifier")}</p></div>
       {contactActif?.telephone && <a className="call-button" href={`tel:${contactActif.telephone}`} onClick={() => noterAppel(dossierActif.id)}><Phone size={18} /> Appeler {contactActif.telephone}</a>}
       {!dossierLocal && <div className="detail-block"><ContactsDossier client={client} dossierId={dossierActif.id} modifiable={!!dossierActif.owner_id} refreshKey={historiqueVersion} onNomModifie={() => void charger(false, "crm")} /></div>}
+      {!dossierLocal && <CoordonneesDossier client={client} dossierId={dossierActif.id} contactId={dossierActif.contact_id} modifiable={!!dossierActif.owner_id} refreshKey={historiqueVersion} />}
       {dossierActif.besoin && <div className="detail-block"><small>BESOIN EXPRIMÉ</small><p>{dossierActif.besoin}</p></div>}
       {(dossierActif.type_bien || dossierActif.adresse_bien) && <div className="detail-block"><small>BIEN CONCERNÉ</small><p>{[dossierActif.type_bien, dossierActif.adresse_bien].filter(Boolean).join(" · ")}</p></div>}
       <div className="detail-block"><small>POSITION GPS</small>{dossierActif.gps_latitude !== null && dossierActif.gps_longitude !== null ? <p><a className="map-link" href={`https://www.google.com/maps?q=${dossierActif.gps_latitude},${dossierActif.gps_longitude}`} target="_blank" rel="noopener noreferrer"><MapPinned size={16} /> Ouvrir sur la carte ↗</a></p> : <p>Non renseignée</p>}{!dossierLocal && <button className="text-action" onClick={() => ajouterGps(dossierActif)}><Crosshair size={15} /> {dossierActif.gps_latitude === null ? "Ajouter ma position" : "Actualiser la position"}</button>}</div>
@@ -876,7 +916,7 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
       const dossier = dossierParId.get(apresAppel.dossierId);
       if (!dossier) return null;
       const tache = apresAppel.tacheId ? taches.find((item) => item.id === apresAppel.tacheId) : taches.find((item) => item.opportunite_id === dossier.id);
-      return <ApresAppel key={apresAppel.dossierId} contact={contactParId.get(dossier.contact_id)?.nom ?? "Dossier"} etape={dossier.etape}
+      return <ApresAppel key={apresAppel.dossierId} contact={contactParId.get(dossier.contact_id)?.nom ?? "Dossier"} etape={dossier.etape} sansTemperature={!dossier.temperature}
         action={tache?.titre} busy={busy} message={message}
         onFermer={() => { setApresAppel(null); setMessage(""); }}
         onValider={(compte) => void enregistrerAppel(dossier, tache?.id ?? null, compte)} />;
@@ -889,7 +929,7 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
         onFermer={() => setReprogrammation(null)}
         onValider={(echeance, motif) => void reprogrammerTache(reprogrammation, echeance, motif)} />;
     })()}
-    {completion && <div className="sheet-backdrop" onClick={() => setCompletion(null)}><section className="sheet compact-sheet" role="dialog" aria-modal="true" aria-label="Terminer l’action" onClick={(event) => event.stopPropagation()}><div className="sheet-handle" /><div className="sheet-head"><button className="icon-button" onClick={() => setCompletion(null)} aria-label="Retour"><ArrowLeft size={20} /></button><span>COMPTE RENDU</span><button className="icon-button" onClick={() => setCompletion(null)} aria-label="Fermer"><X size={20} /></button></div><div className="sheet-body"><h2>{completion.titre}</h2><p>Notez le résultat et choisissez la suite. Tout sera conservé dans l’historique.</p>{message && <div className="toast" role="status">{message}</div>}<form className="new-form" onSubmit={(event) => void terminerTache(event)}><label className="field">Type d’échange<select name="type"><option value="appel">Appel</option><option value="visite">Visite</option><option value="rendez_vous">Rendez-vous</option><option value="message">Message</option><option value="note">Note</option></select></label><label className="field">Résultat<input name="resultat" required autoFocus placeholder="Ex. rendez-vous confirmé" /></label><label className="field">Note complémentaire<textarea name="notes" rows={2} placeholder="Facultatif" /></label><label className="field">Suite à donner<select name="decision" value={completionDecision} onChange={(event) => setCompletionDecision(event.target.value)}><option value="programmer">Programmer la prochaine action</option><option value="classer">Clore le dossier (gagné, perdu, reporté)</option></select></label>{completionDecision === "programmer" && <><label className="field">Prochaine action<select name="prochaine_action" required>{actions.map((value) => <option key={value} value={value}>{value}</option>)}</select></label><label className="field">Date et heure<input name="echeance" type="datetime-local" defaultValue={nextReminder()} required /></label>{(() => { const etapeActuelle = dossierParId.get(completion.opportunite_id)?.etape ?? "nouveau"; return <label className="field">Étape du dossier<select name="etape_avance" defaultValue={etapeActuelle}>{etapes.filter(([value]) => !["gagne", "perdu", "reporte"].includes(value) || value === etapeActuelle).map(([value, title]) => <option key={value} value={value}>{title}{value === etapeActuelle ? " (actuelle)" : ""}</option>)}</select></label>; })()}</>}{completionDecision === "classer" && <label className="field">Clore comme<select name="etape" value={completionEtape} onChange={(event) => setCompletionEtape(event.target.value)}>{etapes.filter(([value]) => ["gagne", "perdu", "reporte"].includes(value)).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>}{completionDecision === "classer" && motifsPour(completionEtape) && <MotifField key={completionEtape} options={motifsPour(completionEtape)!} label={completionEtape === "perdu" ? "Pourquoi le dossier est-il perdu ?" : "Pourquoi le dossier est-il reporté ?"} />}{completionDecision === "classer" && completionEtape === "perdu" && <p className="field-help">Le dossier sort de la liste et ses autres actions ouvertes sont annulées. Doublon ou faux numéro : choisissez une raison « fiche à écarter », elle ne compte pas comme une perte.</p>}<button className="primary-button" disabled={busy}>Terminer l’action <Check size={18} /></button></form></div></section></div>}
+    {completion && <div className="sheet-backdrop" onClick={() => setCompletion(null)}><section className="sheet compact-sheet" role="dialog" aria-modal="true" aria-label="Terminer l’action" onClick={(event) => event.stopPropagation()}><div className="sheet-handle" /><div className="sheet-head"><button className="icon-button" onClick={() => setCompletion(null)} aria-label="Retour"><ArrowLeft size={20} /></button><span>COMPTE RENDU</span><button className="icon-button" onClick={() => setCompletion(null)} aria-label="Fermer"><X size={20} /></button></div><div className="sheet-body"><h2>{completion.titre}</h2><p>Notez le résultat et choisissez la suite. Tout sera conservé dans l’historique.</p>{message && <div className="toast" role="status">{message}</div>}<form className="new-form" onSubmit={(event) => void terminerTache(event)}><label className="field">Type d’échange<select name="type"><option value="appel">Appel</option><option value="visite">Visite</option><option value="rendez_vous">Rendez-vous</option><option value="message">Message</option><option value="note">Note</option></select></label><label className="field">Résultat<input name="resultat" required autoFocus placeholder="Ex. rendez-vous confirmé" /></label><label className="field">Note complémentaire<textarea name="notes" rows={2} placeholder="Facultatif" /></label><label className="field">Suite à donner<select name="decision" value={completionDecision} onChange={(event) => setCompletionDecision(event.target.value)}><option value="programmer">Programmer la prochaine action</option><option value="classer">Clore le dossier (gagné, perdu, reporté)</option></select></label>{completionDecision === "programmer" && <><label className="field">Prochaine action<select name="prochaine_action" required>{actions.map((value) => <option key={value} value={value}>{value}</option>)}</select></label><label className="field">Date et heure<input name="echeance" type="datetime-local" defaultValue={nextReminder()} max={maxEcheance()} required /></label>{!dossierParId.get(completion.opportunite_id)?.temperature && <label className="field">Température du prospect <b>*</b><select name="temperature" required defaultValue=""><option value="" disabled>Choisir</option><option value="froid">Froid</option><option value="tiede">Tiède</option><option value="chaud">Chaud</option></select></label>}{(() => { const etapeActuelle = dossierParId.get(completion.opportunite_id)?.etape ?? "nouveau"; return <label className="field">Étape du dossier<select name="etape_avance" defaultValue={etapeActuelle}>{etapes.filter(([value]) => !["gagne", "perdu", "reporte"].includes(value) || value === etapeActuelle).map(([value, title]) => <option key={value} value={value}>{title}{value === etapeActuelle ? " (actuelle)" : ""}</option>)}</select></label>; })()}</>}{completionDecision === "classer" && <label className="field">Clore comme<select name="etape" value={completionEtape} onChange={(event) => setCompletionEtape(event.target.value)}>{etapes.filter(([value]) => ["gagne", "perdu", "reporte"].includes(value)).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>}{completionDecision === "classer" && motifsPour(completionEtape) && <MotifField key={completionEtape} options={motifsPour(completionEtape)!} label={completionEtape === "perdu" ? "Pourquoi le dossier est-il perdu ?" : "Pourquoi le dossier est-il reporté ?"} />}{completionDecision === "classer" && completionEtape === "perdu" && <p className="field-help">Le dossier sort de la liste et ses autres actions ouvertes sont annulées. Doublon ou faux numéro : choisissez une raison « fiche à écarter », elle ne compte pas comme une perte.</p>}<button className="primary-button" disabled={busy}>Terminer l’action <Check size={18} /></button></form></div></section></div>}
 
     {creation && <div className="sheet-backdrop" onClick={() => setCreation(false)}><section className="sheet" role="dialog" aria-modal="true" aria-label="Nouveau prospect" onClick={(event) => event.stopPropagation()}><div className="sheet-handle" /><div className="sheet-head"><button className="icon-button" onClick={() => setCreation(false)} aria-label="Retour"><ArrowLeft size={20} /></button><span>NOUVEAU PROSPECT</span><button className="icon-button" onClick={() => setCreation(false)} aria-label="Fermer"><X size={20} /></button></div><div className="sheet-body"><ProspectForm contacts={contacts} localites={localites} busy={busy} message={message} onClose={() => setCreation(false)} onSave={creerDossier} onSearchContacts={chercherContacts} manager={manager} agents={agents} /></div></section></div>}
   </div>;

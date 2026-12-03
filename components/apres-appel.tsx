@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { Check, PhoneCall, X } from "lucide-react";
-import { actions, motifsPour } from "../lib/crm";
+import { actions, maxEcheance, motifsPour } from "../lib/crm";
 import { choixRapides } from "./reprogrammer-action";
 import { MotifField, lireMotif } from "./motif-field";
 
@@ -35,6 +35,8 @@ export type CompteAppel = {
   resultat: string;
   notes: string;
   suite: { type: "programmer"; titre: string; echeance: Date } | { type: "clore"; etape: "gagne" | "perdu" | "reporte"; motif: string | null };
+  /** Demandée quand le dossier n'est pas encore qualifié et reste en cours. */
+  temperature?: string | null;
 };
 
 const CLOTURES = [["perdu", "Perdu"], ["reporte", "Reporté"], ["gagne", "Gagné"]] as const;
@@ -44,6 +46,8 @@ type Props = {
   contact: string;
   etape: string;
   action?: string | null;
+  /** Le dossier n'a pas de température : elle est demandée s'il reste en cours. */
+  sansTemperature?: boolean;
   busy: boolean;
   message: string;
   onFermer: () => void;
@@ -54,7 +58,7 @@ type Props = {
  * Juste après un appel (idée de Close) : comment ça s'est passé, puis la suite, obligatoire.
  * Soit une prochaine action datée, soit la clôture du dossier avec sa raison : jamais de dossier sans suite.
  */
-export function ApresAppel({ contact, etape, action, busy, message, onFermer, onValider }: Props) {
+export function ApresAppel({ contact, etape, action, sansTemperature = false, busy, message, onFermer, onValider }: Props) {
   const [maintenant] = useState(() => new Date());
   const choix = useMemo(() => choixRapides(maintenant, maintenant), [maintenant]);
   const [issue, setIssue] = useState<Issue | null>(null);
@@ -102,7 +106,7 @@ export function ApresAppel({ contact, etape, action, busy, message, onFermer, on
           if (cloturer) {
             onValider({ issue, resultat: libelle, notes, suite: { type: "clore", etape: cloture, motif: motifsPour(cloture) ? lireMotif(form) : null } });
           } else if (!erreurDate && date) {
-            onValider({ issue, resultat: libelle, notes, suite: { type: "programmer", titre, echeance: date } });
+            onValider({ issue, resultat: libelle, notes, suite: { type: "programmer", titre, echeance: date }, temperature: sansTemperature ? String(form.get("temperature") || "") || null : null });
           }
         }}>
           <label className="field">Ce qu’il faut retenir <span className="optional">facultatif</span>
@@ -135,10 +139,11 @@ export function ApresAppel({ contact, etape, action, busy, message, onFermer, on
               })}
             </div>
             <label className="field">{issue === "rdv" ? "Date du rendez-vous" : "Ou date et heure précises"}
-              <input type="datetime-local" value={valeur} min={versChamp(maintenant)} onChange={(event) => setValeur(event.target.value)} required />
+              <input type="datetime-local" value={valeur} min={versChamp(maintenant)} max={maxEcheance()} onChange={(event) => setValeur(event.target.value)} required />
             </label>
             {erreurDate && valeur && <p className="field-help" role="alert">{erreurDate}</p>}
             {avance && <p className="field-help">Le dossier passera en « {LIBELLES_ETAPES[avance]} ».</p>}
+            {sansTemperature && <label className="field">Température du prospect <b>*</b><select name="temperature" required defaultValue=""><option value="" disabled>Choisir</option><option value="froid">Froid</option><option value="tiede">Tiède</option><option value="chaud">Chaud</option></select></label>}
           </>}
 
           <button className="primary-button" disabled={busy || (!cloturer && !!erreurDate)}>
