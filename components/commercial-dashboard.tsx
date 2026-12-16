@@ -5,10 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, Table2 } from "lucide-react";
+import { classerAgents, METRIQUES_AGENTS as metriquesAgents, type AgentStat, type MetriqueAgent } from "../lib/classement-agents";
 
 type Compte = { cle: string; nombre: number };
 type Point = { debut: string; nouveaux: number; gagnes: number; perdus: number; appel: number; visite: number; rendez_vous: number; message: number; note: number };
-type AgentStat = { user_id: string; nom: string; actif: boolean; portefeuille: number; nouveaux: number; gagnes: number; perdus: number; actions: number; en_retard: number };
 type Tableau = {
   unite: "day" | "week" | "month";
   dossiers: { actifs: number; non_attribues: number; sans_action: number; chauds: number; nouveaux: number; nouveaux_prec: number; gagnes: number; gagnes_prec: number; perdus: number; perdus_prec: number;
@@ -192,7 +192,6 @@ function Indicateur({ libelle, valeur, precedent, aide, alerte = false, inverse 
   </div>;
 }
 
-const metriquesAgents = [["gagnes", "Gagnés"], ["nouveaux", "Nouveaux dossiers"], ["actions", "Actions faites"], ["conversion", "Taux de conversion"], ["portefeuille", "Portefeuille en cours"], ["en_retard", "Actions en retard"]] as const;
 
 export function CommercialDashboard({ client, organisationId, debut, fin, agents = [], equipe = true, refreshKey = 0 }: {
   client: SupabaseClient;
@@ -207,7 +206,7 @@ export function CommercialDashboard({ client, organisationId, debut, fin, agents
   const [donnees, setDonnees] = useState<Tableau | null>(null);
   const [erreur, setErreur] = useState("");
   const [chargement, setChargement] = useState(true);
-  const [metrique, setMetrique] = useState<typeof metriquesAgents[number][0]>("gagnes");
+  const [metrique, setMetrique] = useState<MetriqueAgent>("gagnes");
   const requete = useRef(0);
 
   useEffect(() => {
@@ -223,10 +222,7 @@ export function CommercialDashboard({ client, organisationId, debut, fin, agents
       .finally(() => { if (courante === requete.current) setChargement(false); });
   }, [agent, client, debut, fin, organisationId, refreshKey]);
 
-  const classement = useMemo(() => (donnees?.agents ?? []).map((item) => ({
-    ...item, conversion: item.gagnes + item.perdus ? item.gagnes / (item.gagnes + item.perdus) : 0,
-  })).filter((item) => item.actif || item.portefeuille + item.nouveaux + item.gagnes + item.actions > 0)
-    .sort((a, b) => b[metrique] - a[metrique] || a.nom.localeCompare(b.nom, "fr")), [donnees, metrique]);
+  const classement = useMemo(() => classerAgents(donnees?.agents ?? [], metrique), [donnees, metrique]);
 
   if (erreur && !donnees) return <p className="cd-error" role="status">{erreur}</p>;
   if (!donnees) return <p className="cd-empty">Calcul des indicateurs…</p>;
@@ -264,10 +260,10 @@ export function CommercialDashboard({ client, organisationId, debut, fin, agents
       <Carte titre="Communes des nouveaux dossiers" sousTitre="10 premières" tableau={tableauDe("Commune", compte(donnees.localites))}><Barres donnees={compte(donnees.localites)} /></Carte>
       <Carte titre="Raisons de perte" sousTitre={`${d.perdus} dossier${d.perdus > 1 ? "s" : ""} perdu${d.perdus > 1 ? "s" : ""} sur la période`} tableau={tableauDe("Raison", compte(donnees.motifs_perte))}><Barres donnees={compte(donnees.motifs_perte)} vide="Aucune perte sur la période." /></Carte>
       <Carte titre="Fiches écartées" sousTitre={`${d.archives} fiche${d.archives > 1 ? "s" : ""} (doublons, erreurs) hors pertes et taux de réussite`} tableau={tableauDe("Raison", compte(donnees.motifs_archivage))}><Barres donnees={compte(donnees.motifs_archivage)} vide="Aucun archivage sur la période." /></Carte>
-      {equipe && !agent && classement.length > 0 && <Carte large titre="Classement des agents" sousTitre="Agents actifs et inactifs ayant encore de l’activité" tableau={{ colonnes: ["Agent", "Statut", ...metriquesAgents.map(([, nom]) => nom)], lignes: classement.map((item) => [item.nom, item.actif ? "Actif" : "Inactif", item.gagnes, item.nouveaux, item.actions, pourcent(item.conversion), item.portefeuille, item.en_retard]) }}>
+      {equipe && !agent && classement.length > 0 && <Carte large titre="Classement des agents" sousTitre="Agents actifs et inactifs ayant encore de l’activité" tableau={{ colonnes: ["N°", "Agent", "Statut", ...metriquesAgents.map(([, nom]) => nom)], lignes: classement.map((item) => [item.rang, item.nom, item.actif ? "Actif" : "Inactif", item.gagnes, item.nouveaux, item.actions, pourcent(item.conversion), item.portefeuille, item.en_retard]) }}>
         <div className="cd-filters cd-filters-inline"><label>Classer par<select value={metrique} onChange={(event) => setMetrique(event.target.value as typeof metrique)}>{metriquesAgents.map(([cle, nom]) => <option key={cle} value={cle}>{nom}</option>)}</select></label></div>
         <Barres donnees={classement.map((item) => ({
-          libelle: `${item.nom}${item.actif ? "" : " (inactif)"}`,
+          libelle: `${item.rang}. ${item.nom}${item.actif ? "" : " (inactif)"}`,
           valeur: metrique === "conversion" ? Math.round(item.conversion * 100) : item[metrique],
           detail: metrique === "conversion" ? `% · ${item.gagnes}/${item.gagnes + item.perdus}` : undefined,
         }))} vide="Aucune activité sur la période." />
