@@ -555,7 +555,7 @@ function EditeurBien({ client, canEdit, initial, commerciaux, onClose, onSaved, 
         <h3>L’essentiel</h3>
         <div className="vt-form-grid">
           <label className="field vt-span-2"><span>Titre de l’annonce <b>*</b></span><input value={bien.titre} maxLength={120} placeholder="Ex. Villa basse 4 pièces avec jardin" disabled={desactive} onChange={(event) => changer("titre", event.target.value)} /></label>
-          <label className="field"><span>Type de bien <b>*</b></span><input list="vt-types" value={bien.type_bien} disabled={desactive} onChange={(event) => changer("type_bien", event.target.value)} /><datalist id="vt-types">{typesBien.map((type) => <option key={type} value={type} />)}</datalist></label>
+          <label className="field"><span>Type de bien <b>*</b></span><select value={bien.type_bien} disabled={desactive} onChange={(event) => changer("type_bien", event.target.value)}>{!bien.type_bien && <option value="" disabled>Choisir un type</option>}{bien.type_bien && !typesBien.includes(bien.type_bien) && <option value={bien.type_bien}>{bien.type_bien} (ancien type)</option>}{typesBien.map((type) => <option key={type} value={type}>{type}</option>)}</select></label>
           <label className="field">Disponibilité<select value={bien.statut} disabled={desactive} onChange={(event) => changer("statut", event.target.value as Bien["statut"])}>{statutsBien.map(([cle, nom]) => <option key={cle} value={cle}>{nom}</option>)}</select></label>
           <div className="vt-span-2 vt-price">
             {nombre("prix", bien.categorie === "location" ? "Loyer mensuel" : "Prix de vente", undefined, "FCFA")}

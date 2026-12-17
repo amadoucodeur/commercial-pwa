@@ -63,7 +63,8 @@ export type Formule = {
 export type Contenu = { cle: string; titre: string; texte: string; image_url: string | null; updated_at?: string };
 export type CommercialSite = { id: string; nom: string };
 
-export const typesBien = ["Villa", "Maison", "Duplex", "Appartement", "Studio", "Terrain", "Local commercial", "Bureau", "Magasin", "Immeuble"];
+// Même liste que Loc Manager (Trabad vitrine), le connecteur IA et le formulaire du site public.
+export const typesBien = ["Terrain nu", "Terrain bâti", "Villa", "Villa duplex", "Villa triplex", "Appartement", "Cour", "Magasin", "Entrepôt"];
 export const communesAbidjan = ["Abobo", "Adjamé", "Anyama", "Attécoubé", "Bingerville", "Cocody", "Koumassi", "Marcory", "Plateau", "Port-Bouët", "Songon", "Treichville", "Yopougon"];
 // Les badges que le site public sait libeller ; il en affiche deux sur la carte.
 export const badgesSite: Array<[string, string]> = [["nouveau", "Nouveau"], ["exclusivite", "Exclusivité"], ["premium", "Premium"], ["ideal_investisseur", "Idéal investisseur"]];
