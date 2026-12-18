@@ -34,9 +34,11 @@ export function fichesDe(p: PaireDoublon): [FicheDoublon, FicheDoublon] {
   return [fiche("a"), fiche("b")];
 }
 
-/** Fiche proposée à garder : celle qui a le plus de dossiers, puis le dernier échange, puis la plus ancienne. */
+/** Fiche proposée à garder : celle qui a un dossier en cours, puis le plus de dossiers, puis le dernier échange, puis la plus ancienne. */
 export function ficheConseillee(p: PaireDoublon): string {
   const [a, b] = fichesDe(p);
+  const enCours = (f: FicheDoublon) => f.etapes.some((e) => e !== "perdu" && e !== "gagne");
+  if (enCours(a) !== enCours(b)) return enCours(a) ? a.id : b.id;
   if (a.dossiers !== b.dossiers) return a.dossiers > b.dossiers ? a.id : b.id;
   if ((a.dernierEchange ?? "") !== (b.dernierEchange ?? "")) return (a.dernierEchange ?? "") > (b.dernierEchange ?? "") ? a.id : b.id;
   return a.creeLe <= b.creeLe ? a.id : b.id;
