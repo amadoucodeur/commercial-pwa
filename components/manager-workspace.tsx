@@ -275,7 +275,8 @@ export function ManagerWorkspace({ client, organisationId, refreshKey, onCreate,
   }, [chargerProspects, refreshKey, mode, filters.recherche]);
 
   const noms = useMemo(() => new Map(agents.map((agent) => [agent.user_id, agent.nom])), [agents]);
-  const agentsPilotage = useMemo(() => [...agents].sort((a, b) => Number(agentActif(b)) - Number(agentActif(a)) || a.nom.localeCompare(b.nom, "fr"))
+  // Analyses : seuls les agents qui ont au moins un dossier (actifs ou non). « Gérer l'équipe » garde tout le monde.
+  const agentsPilotage = useMemo(() => agents.filter((agent) => agent.dossiers_total === undefined || Number(agent.dossiers_total) > 0).sort((a, b) => Number(agentActif(b)) - Number(agentActif(a)) || a.nom.localeCompare(b.nom, "fr"))
     .map((agent) => ({ user_id: agent.user_id, nom: agent.nom, actif: agentActif(agent) })), [agents]);
   const agentsVisibles = agents.filter((agent) =>
     agent.nom.toLocaleLowerCase("fr-FR").includes(rechercheAgent.toLocaleLowerCase("fr-FR")) &&
@@ -294,7 +295,7 @@ export function ManagerWorkspace({ client, organisationId, refreshKey, onCreate,
   function exporterAgents() {
     const lines = [
       ["Du", "Au", "Agent", "Statut", "Zone", "Portefeuille", "Nouveaux", "Gagnés", "Perdus", "Actions faites", ...typesActions.map(([, title]) => title), "Actions en retard"],
-      ...agentsVisibles.map((agent) => [debutPerformance, finPerformance, agent.nom, statutLibelle(agent), profils.find((profil) => profil.user_id === agent.user_id)?.zone ?? "", agent.portefeuille,
+      ...agentsVisibles.filter((agent) => agent.dossiers_total === undefined || Number(agent.dossiers_total) > 0).map((agent) => [debutPerformance, finPerformance, agent.nom, statutLibelle(agent), profils.find((profil) => profil.user_id === agent.user_id)?.zone ?? "", agent.portefeuille,
         agent.nouveaux, agent.gagnes, agent.perdus, actionsFaites(agent), ...typesActions.map(([key]) => agent[key] ?? ""), agent.actions_en_retard]),
     ];
     const url = URL.createObjectURL(new Blob([`\ufeff${lines.map((line) => line.map(csvCell).join(";")).join("\r\n")}`], { type: "text/csv;charset=utf-8" }));

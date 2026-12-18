@@ -11,6 +11,8 @@ export type AgentStat = {
 	perdus: number;
 	actions: number;
 	en_retard: number;
+	/** Dossiers rattachés à l'agent, toutes périodes (crm_equipe_details.dossiers_total), quand on l'a. */
+	dossiers?: number;
 };
 
 export const METRIQUES_AGENTS = [
@@ -27,7 +29,8 @@ export type MetriqueAgent = (typeof METRIQUES_AGENTS)[number][0];
 export type AgentClasse = AgentStat & { conversion: number; rang: number };
 
 /**
- * Agents actifs, et inactifs qui ont encore de l'activité, du meilleur au moins bon selon la métrique.
+ * Agents qui ont au moins un dossier (actifs ou non), du meilleur au moins bon selon la métrique : un agent
+ * sans aucun dossier n'apparaît pas dans les analyses. Sans le total de dossiers, on le déduit des chiffres de la période.
  * Rang « sportif » : deux agents à égalité ont le même numéro, le suivant saute (1, 2, 2, 4).
  */
 export function classerAgents(agents: readonly AgentStat[], metrique: MetriqueAgent): AgentClasse[] {
@@ -36,7 +39,7 @@ export function classerAgents(agents: readonly AgentStat[], metrique: MetriqueAg
 			...item,
 			conversion: item.gagnes + item.perdus ? item.gagnes / (item.gagnes + item.perdus) : 0,
 		}))
-		.filter((item) => item.actif || item.portefeuille + item.nouveaux + item.gagnes + item.actions > 0)
+		.filter((item) => (item.dossiers ?? item.portefeuille + item.nouveaux + item.gagnes + item.perdus) > 0)
 		.sort((a, b) => b[metrique] - a[metrique] || a.nom.localeCompare(b.nom, "fr"));
 	let rang = 0;
 	return tries.map((item, index) => {
