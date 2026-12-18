@@ -6,7 +6,7 @@ import type { Session } from "next-auth";
 import { signOut, useSession } from "next-auth/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft, ArrowRight, CalendarClock, CalendarDays, Check, ChevronDown, ChevronRight, CirclePlus,
+  ArrowLeft, ArrowRight, Building2, CalendarClock, CalendarDays, Check, ChevronDown, ChevronRight, CirclePlus,
   Clock3, CloudOff, CloudUpload, Compass, Crosshair, Globe2, Home, LogOut, MapPin, MapPinned,
   Phone, PhoneCall, RefreshCw, Search, SlidersHorizontal, Sparkles, TrendingUp, Users, X, CalendarPlus, CircleAlert, Hourglass,
 } from "lucide-react";
@@ -25,6 +25,7 @@ import { Doublons } from "./doublons";
 import { DossierHistory } from "./dossier-history";
 import { MotifField, lireMotif } from "./motif-field";
 import { VitrineWorkspace } from "./vitrine-workspace";
+import { Biens } from "./biens";
 import type { SectionVitrine } from "../lib/vitrine";
 import { actions, maxEcheance, motifsPour, services, sources, type Contact, type Localite, type ProspectPayload } from "../lib/crm";
 import { CoordonneesDossier } from "./coordonnees-dossier";
@@ -52,7 +53,7 @@ type Dossier = {
   created_at: string;
 };
 type Tache = { id: string; opportunite_id: string; titre: string; echeance_at: string; notes: string | null };
-type Vue = "accueil" | "dossiers" | "agenda" | "pilotage" | "vitrine" | "compte" | "localites";
+type Vue = "accueil" | "dossiers" | "agenda" | "biens" | "pilotage" | "vitrine" | "compte" | "localites";
 type Agent = { user_id: string; nom: string; actif: boolean; profil_existant?: boolean };
 type DonneesLocales = {
   contacts: Contact[]; dossiers: Dossier[]; dossiersSuivants: boolean; taches: Tache[]; localites: Localite[];
@@ -801,6 +802,7 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
   const navigation = [
     ["accueil", Home, "Accueil"], ["dossiers", Users, "Dossiers"],
     ["agenda", CalendarDays, "Agenda"],
+    ["biens", Building2, "Biens"],
     ...(manager ? [["pilotage", TrendingUp, "Performance"]] as const : []),
     ...(accesVitrine ? [["vitrine", Globe2, "Vitrine"]] as const : []),
     ["compte", Compass, "Compte"],
@@ -876,6 +878,7 @@ export function TerrainApp({ initialSession }: { initialSession: Session }) {
           {sansSuite.length > 0 && <section className="agenda-group"><h2><span className="group-dot late" />Dossiers sans suite<small>{sansSuite.length}</small></h2><p className="group-empty">Aucune action n’est prévue pour ces dossiers.</p>{sansSuite.slice(0, 5).map(carteSansSuite)}{sansSuite.length > 5 && <button type="button" className="text-action" onClick={() => { setFiltreSansSuite(true); setVue("dossiers"); }}>Voir les {sansSuite.length} dossiers sans suite <ArrowRight size={15} /></button>}</section>}</>}
         {vue === "pilotage" && manager && <ManagerWorkspace mode="performance" client={client} organisationId={session.user.organisationId} refreshKey={managerRefreshKey} localites={localites} onCreate={() => { setMessage(""); setCreation(true); }} onTeamChanged={() => setManagerRefreshKey((value) => value + 1)} onOpenAgentDossiers={(agentId) => { setAgentGestion(agentId); setGestionAvancee(true); setVue("dossiers"); }} />}
         {vue === "compte" && <><div className="page-title"><p className="eyebrow">VOTRE ESPACE</p><h1>Mon compte</h1></div><div className="account-card"><div className="account-avatar">{(session.user.name ?? "C").slice(0, 1).toUpperCase()}</div><strong>{session.user.name}</strong><span>Équipe commerciale Trabad</span><div className="account-status"><span className={enLigne ? "" : "offline"}>● {enLigne ? "En ligne" : "Hors ligne"}{fileAttente.length ? ` · ${fileAttente.length} en attente` : ""}</span><span>{profilActif ? "Profil actif" : "Profil non lié"}</span></div></div>{manager && <button className="manager-link" onClick={() => setVue("localites")}><span className="manager-icon"><MapPinned size={20} /></span><span><strong>Communes & localités</strong><small>Ajouter, activer ou désactiver des lieux</small></span><ChevronRight size={19} /></button>}<div className="account-note"><Compass size={20} /><p>Sans réseau, vos dossiers restent consultables et vos saisies sont gardées sur l’appareil, puis envoyées automatiquement au retour de la connexion. Le GPS n’est ajouté qu’avec l’autorisation de votre appareil.</p></div><button className="logout" disabled={!enLigne} onClick={() => void deconnecter()}><LogOut size={18} /> Se déconnecter</button>{!enLigne && <p className="field-help">La déconnexion nécessite le réseau.</p>}</>}
+        {vue === "biens" && <Biens client={client} utilisateurId={session.user.id} manager={manager} agents={agents} enLigne={enLigne} />}
         {vue === "vitrine" && accesVitrine && <VitrineWorkspace client={client} canEdit={accesVitrine === "editor"} section={sectionVitrine} onSection={setSectionVitrine} onglets refreshKey={vitrineRefreshKey} enLigne={enLigne} />}
         {vue === "localites" && manager && <ManagerLocalities client={client} organisationId={session.user.organisationId} localites={localites} reload={() => charger(false, "localites")} onBack={() => setVue("compte")} />}
       </>}
