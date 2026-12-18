@@ -99,7 +99,7 @@ export const motifsDesactivation = [
   "Ne fait plus partie de l’équipe", "Changement de poste", "Absence prolongée", "Autre",
 ] as const;
 
-// Perdre ou reporter un dossier exige d'en donner la raison (contrôlé aussi côté serveur).
+// Perdre un dossier ou le mettre au vivier exige d'en donner la raison (contrôlé aussi côté serveur).
 export function motifsPour(etape: string | null): readonly string[] | null {
   if (etape === "perdu") return motifsPerte;
   if (etape === "reporte") return motifsReport;

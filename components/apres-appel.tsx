@@ -39,7 +39,7 @@ export type CompteAppel = {
   temperature?: string | null;
 };
 
-const CLOTURES = [["perdu", "Perdu"], ["reporte", "Reporté"], ["gagne", "Gagné"]] as const;
+const CLOTURES = [["perdu", "Perdu"], ["reporte", "Vivier"], ["gagne", "Gagné"]] as const;
 const LIBELLES_ETAPES: Record<string, string> = { contacte: "Contact établi", rdv: "Rendez-vous" };
 
 type Props = {
@@ -125,7 +125,7 @@ export function ApresAppel({ contact, etape, action, sansTemperature = false, bu
             <div className="suite-actions" role="group" aria-label="Clore comme">
               {CLOTURES.map(([cle, nom]) => <button key={cle} type="button" className={cloture === cle ? "active" : ""} aria-pressed={cloture === cle} onClick={() => setCloture(cle)}>{nom}</button>)}
             </div>
-            {motifsPour(cloture) && <MotifField key={cloture} options={motifsPour(cloture)!} label={cloture === "perdu" ? "Pourquoi le dossier est-il perdu ?" : "Pourquoi le dossier est-il reporté ?"} />}
+            {motifsPour(cloture) && <MotifField key={cloture} options={motifsPour(cloture)!} label={cloture === "perdu" ? "Pourquoi le dossier est-il perdu ?" : "Pourquoi le dossier va-t-il au vivier ?"} />}
           </> : <>
             <div className="suite-actions" role="group" aria-label="Prochaine action">
               {titres.map((t) => <button key={t} type="button" className={titre === t ? "active" : ""} aria-pressed={titre === t} onClick={() => setTitre(t)}>{t}</button>)}

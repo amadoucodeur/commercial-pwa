@@ -91,7 +91,7 @@ type Filters = {
 const etapes = [
   ["nouveau", "Nouveau"], ["contacte", "Contact établi"], ["rdv", "Rendez-vous"],
   ["proposition", "Proposition"], ["negociation", "Négociation"],
-  ["gagne", "Gagné"], ["perdu", "Perdu"], ["reporte", "Reporté"],
+  ["gagne", "Gagné"], ["perdu", "Perdu"], ["reporte", "Vivier"],
 ] as const;
 const temperatures = [["froid", "Froid"], ["tiede", "Tiède"], ["chaud", "Chaud"]] as const;
 const sourceChoices = [["manuel", "Saisie manuelle"], ...sources] as const;
@@ -602,7 +602,7 @@ export function ManagerWorkspace({ client, organisationId, refreshKey, onCreate,
       <p className="field-help">Changer l’agent réattribue tous les dossiers et actions ouverts de ce contact.</p>
       <label className="field">Source<select name="source" defaultValue={editing.source}>{sourceChoices.map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>
       <label className="field">Étape<select name="etape" defaultValue={editing.etape} onChange={(event) => setEtapeEdition(event.target.value)}>{etapes.map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>
-      {etapeEdition !== editing.etape && motifsPour(etapeEdition) && <MotifField key={etapeEdition} options={motifsPour(etapeEdition)!} label={etapeEdition === "perdu" ? "Pourquoi le dossier est-il perdu ?" : "Pourquoi le dossier est-il reporté ?"} />}
+      {etapeEdition !== editing.etape && motifsPour(etapeEdition) && <MotifField key={etapeEdition} options={motifsPour(etapeEdition)!} label={etapeEdition === "perdu" ? "Pourquoi le dossier est-il perdu ?" : "Pourquoi le dossier va-t-il au vivier ?"} />}
       <label className="field">Température<select name="temperature" defaultValue={editing.temperature ?? ""}><option value="">Non qualifié</option>{temperatures.map(([value, title]) => <option key={value} value={value}>{title}</option>)}</select></label>
       <label className="field">Type de bien<input name="type_bien" defaultValue={editing.type_bien ?? ""} /></label>
       <label className="field">Adresse du bien<input name="adresse_bien" defaultValue={editing.adresse_bien ?? ""} /></label>

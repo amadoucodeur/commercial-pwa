@@ -20,7 +20,7 @@ type Evenement = {
 
 const etapes: Record<string, string> = {
   nouveau: "Nouveau", contacte: "Contact établi", rdv: "Rendez-vous", proposition: "Proposition",
-  negociation: "Négociation", gagne: "Gagné", perdu: "Perdu", reporte: "Reporté",
+  negociation: "Négociation", gagne: "Gagné", perdu: "Perdu", reporte: "Vivier",
 };
 const echanges: Record<string, string> = {
   appel: "Appel", visite: "Visite", rendez_vous: "Rendez-vous", message: "Message", note: "Note",

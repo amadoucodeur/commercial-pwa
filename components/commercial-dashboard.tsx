@@ -28,7 +28,7 @@ const typesActions = [["appel", "Appels"], ["visite", "Visites"], ["rendez_vous"
 const seriesDossiers = [["nouveaux", "Nouveaux"], ["gagnes", "Gagnés"], ["perdus", "Perdus"]] as const;
 const libelles: Record<string, string> = {
   nouveau: "Nouveau", contacte: "Contact établi", rdv: "Rendez-vous", proposition: "Proposition", negociation: "Négociation",
-  gagne: "Gagné", perdu: "Perdu", reporte: "Reporté", froid: "Froid", tiede: "Tiède", chaud: "Chaud", non_qualifie: "Non qualifié",
+  gagne: "Gagné", perdu: "Perdu", reporte: "Vivier", froid: "Froid", tiede: "Tiède", chaud: "Chaud", non_qualifie: "Non qualifié",
   manuel: "Saisie manuelle", terrain: "Terrain", facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn", ads: "Publicité en ligne",
   whatsapp: "WhatsApp", site: "Site web", recommandation: "Recommandation", appel: "Appel entrant", autre: "Autre",
   gestion_locative: "Gestion locative", vente: "Vente", location: "Location", construction: "Construction",

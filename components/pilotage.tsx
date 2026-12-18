@@ -27,7 +27,7 @@ export type AgentPilotage = { user_id: string; nom: string; actif: boolean };
 
 const ETAPES: Record<string, string> = {
   nouveau: "Nouveau", contacte: "Contact établi", rdv: "Rendez-vous", proposition: "Proposition",
-  negociation: "Négociation", gagne: "Gagné", perdu: "Perdu", reporte: "Reporté",
+  negociation: "Négociation", gagne: "Gagné", perdu: "Perdu", reporte: "Vivier",
 };
 const SOURCES: Record<string, string> = {
   manuel: "Saisie", terrain: "Terrain", facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn", ads: "Publicité",
@@ -48,7 +48,7 @@ const PAR_COLONNE = 25;
 /**
  * Dossiers « endormis » (idée de Pipedrive) : chaque étape a une durée normale sans contact.
  * Au-delà, le dossier s'endort. Le dernier contact est le dernier échange noté, ou la création du dossier.
- * Gagnés, perdus et reportés ne s'endorment pas. Règle partagée avec l'application terrain.
+ * Gagnés, perdus et dossiers du vivier ne s'endorment pas. Règle partagée avec l'application terrain.
  */
 export const DELAIS_ETAPE: Record<string, number> = { nouveau: 3, contacte: 8, rdv: 6, proposition: 8, negociation: 6 };
 /** Recul pour retrouver le dernier échange : au-delà, on retient la création du dossier ou on le dit endormi. */
@@ -60,6 +60,8 @@ export function joursEndormi(etape: string, dernierContact: string, maintenant: 
   return jours > delai ? jours : null;
 }
 const actif = (d: Dossier) => d.etape !== "gagne" && d.etape !== "perdu";
+/** Dossier qui doit avoir une prochaine action : en cours, hors vivier (le vivier attend le client). */
+export const attendUneSuite = (d: { etape: string }) => d.etape !== "gagne" && d.etape !== "perdu" && d.etape !== "reporte";
 const perte = (d: Dossier) => d.etape === "perdu" && !d.fiche_erronee;
 const nombre = (n: number) => new Intl.NumberFormat("fr-FR").format(n);
 const pourcent = (n: number) => new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 }).format(n);
@@ -244,7 +246,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
       gagnes, perdus,
       gagnesPrec: dossiers.filter((x) => x.etape === "gagne" && precedente(x.cloture_at)).length,
       chauds: actifs.filter((x) => x.temperature === "chaud").length,
-      sansAction: actifs.filter((x) => !tachesOuvertes.has(x.id)).length,
+      sansAction: actifs.filter((x) => attendUneSuite(x) && !tachesOuvertes.has(x.id)).length,
       actifs: actifs.length,
       repartition: CHALEURS.map((c) => ({ ...c, n: actifs.filter((x) => (x.temperature ?? "non_qualifie") === c.cle).length })),
       agents: new Set(actifs.map((x) => x.owner_id).filter(Boolean)).size,
@@ -278,7 +280,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
       nonAppeles,
       endormisListe,
       endormisParEtape,
-      sansSuite: actifs.filter((x) => !tachesOuvertes.has(x.id)),
+      sansSuite: actifs.filter((x) => attendUneSuite(x) && !tachesOuvertes.has(x.id)),
       retardsParAgent: [...retardsParAgent].sort((a, b) => b[1] - a[1]),
     };
 
@@ -294,7 +296,7 @@ export function CommercialPilotage({ client, organisationId, debut, fin, agents,
         .sort((a, b) => Number(t(b.echeance_at) < maintenant) - Number(t(a.echeance_at) < maintenant) || triChaleur(a, b)),
       semaine: taches.filter((x) => t(x.echeance_at) >= finJour && t(x.echeance_at) < finSemaine).sort(triChaleur),
       plusTard: taches.filter((x) => t(x.echeance_at) >= finSemaine).sort(triChaleur),
-      sansAction: actifs.filter((x) => !tachesOuvertes.has(x.id))
+      sansAction: actifs.filter((x) => attendUneSuite(x) && !tachesOuvertes.has(x.id))
         .sort((a, b) => rangChaleur(a.temperature) - rangChaleur(b.temperature) || t(b.created_at) - t(a.created_at)),
     };
 

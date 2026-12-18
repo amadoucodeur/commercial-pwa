@@ -19,7 +19,7 @@ const types = [["appel", "Appels"], ["visite", "Visites"], ["rendez_vous", "Rend
 const typeSingulier: Record<string, string> = { appel: "Appel", visite: "Visite", rendez_vous: "Rendez-vous", message: "Message", note: "Note" };
 const etapes: Record<string, string> = {
   nouveau: "Nouveau", contacte: "Contact établi", rdv: "Rendez-vous", proposition: "Proposition",
-  negociation: "Négociation", gagne: "Gagné", perdu: "Perdu", reporte: "Reporté",
+  negociation: "Négociation", gagne: "Gagné", perdu: "Perdu", reporte: "Vivier",
 };
 const suites = [["programmer", "Prochaine action programmée"], ["classer", "Dossier classé"], ["archiver", "Dossier archivé (ancien)"]] as const;
 const LIMITE_ACTIVITES = 5000;

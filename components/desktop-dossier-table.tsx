@@ -35,7 +35,7 @@ type Colonne = typeof colonnes[number][0];
 const colonnesParDefaut: Colonne[] = ["contact", "telephone", "services", "commune", "agent", "source", "etape", "date", "actions"];
 const etapes = [["nouveau", "Nouveau"], ["contacte", "Contact établi"], ["rdv", "Rendez-vous"],
   ["proposition", "Proposition"], ["negociation", "Négociation"], ["gagne", "Gagné"],
-  ["perdu", "Perdu"], ["reporte", "Reporté"]] as const;
+  ["perdu", "Perdu"], ["reporte", "Vivier"]] as const;
 const libelle = (options: readonly (readonly [string, string])[], value: string) =>
   options.find(([key]) => key === value)?.[1] ?? value;
 const dateLabel = (value: string) => new Intl.DateTimeFormat("fr-FR", {
